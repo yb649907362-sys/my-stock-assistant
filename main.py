@@ -1,6 +1,7 @@
-
 import baostock as bs
 import pandas as pd
+import time
+import os
 from datetime import datetime
 
 
@@ -10,6 +11,12 @@ from datetime import datetime
 
 START_DATE = "2025-01-01"
 OUTPUT_FILE = "选股结果.csv"
+
+# 每只股票请求之间的间隔
+REQUEST_INTERVAL = 0.05
+
+# 均线周期
+MIN_DATA_LENGTH = 30
 
 
 # ==============================
@@ -37,12 +44,11 @@ def get_one_stock_data(code, today):
         while rs.next():
             rows.append(rs.get_row_data())
 
-        if len(rows) < 30:
+        if len(rows) < MIN_DATA_LENGTH:
             return None
 
         df = pd.DataFrame(rows, columns=rs.fields)
 
-        # 转换数值类型
         numeric_columns = [
             "open", "high", "low", "close", "volume"
         ]
@@ -52,15 +58,16 @@ def get_one_stock_data(code, today):
                 df[col], errors="coerce"
             )
 
-        # 删除无效数据
+        # 新版 Pandas 写法
         df = df.dropna(
             subset=["close", "volume"]
         )
 
-        # 按交易日期排序
-        df = df.sort_values("date").reset_index(drop=True)
+        df = df.sort_values(
+            "date"
+        ).reset_index(drop=True)
 
-        if len(df) < 30:
+        if len(df) < MIN_DATA_LENGTH:
             return None
 
         return df
@@ -82,7 +89,6 @@ def check_stock(code, today):
         return None
 
     try:
-        # 计算均线
         ma5 = df["close"].tail(5).mean()
         ma10 = df["close"].tail(10).mean()
         ma20 = df["close"].tail(20).mean()
@@ -90,7 +96,7 @@ def check_stock(code, today):
         latest = df.iloc[-1]
         previous = df.iloc[-2]
 
-        # 原始选股条件
+        # 原始选股条件保持不变
         condition = (
             latest["close"] > ma5
             and ma5 > ma10
@@ -151,35 +157,51 @@ def get_stock_data():
             print("没有获取到股票列表，请检查交易日期或行情接口。")
             return
 
-        print("股票列表获取成功，数量：", len(stocks))
+        # 只筛选沪深主板
+        main_board_stocks = [
+            stock[0]
+            for stock in stocks
+            if stock[0].startswith("sh.60")
+            or stock[0].startswith("sz.00")
+        ]
+
+        total = len(main_board_stocks)
+
+        print("主板股票数量：", total)
+        print("开始扫描股票……")
 
         result = []
+        failed = 0
 
-        for index, stock in enumerate(stocks, start=1):
-
-            code = stock[0]
-
-            # 只筛选沪市主板和深市主板
-            # 排除创业板、科创板、北交所
-            if not (
-                code.startswith("sh.60")
-                or code.startswith("sz.00")
-            ):
-                continue
+        for index, code in enumerate(main_board_stocks, start=1):
 
             data = check_stock(code, today)
 
             if data is not None:
                 result.append(data)
-                print("发现符合条件的股票：", code)
+                print("符合条件：", code)
 
-            if index % 100 == 0:
+            if index % 20 == 0 or index == total:
                 print(
-                    f"扫描进度：{index}/{len(stocks)}"
+                    f"扫描进度：{index}/{total}，"
+                    f"符合条件：{len(result)}"
                 )
 
-        # 保存选股结果
-        result_df = pd.DataFrame(result)
+            time.sleep(REQUEST_INTERVAL)
+
+        # 保存结果
+        result_df = pd.DataFrame(
+            result,
+            columns=[
+                "股票代码",
+                "交易日期",
+                "收盘价",
+                "MA5",
+                "MA10",
+                "MA20",
+                "成交量"
+            ]
+        )
 
         result_df.to_csv(
             OUTPUT_FILE,
@@ -189,13 +211,14 @@ def get_stock_data():
 
         print("--------------------------------")
         print("选股任务完成！")
-        print("扫描股票总数：", len(stocks))
+        print("扫描股票总数：", total)
         print("符合条件数量：", len(result))
         print("结果文件：", OUTPUT_FILE)
+        print("文件是否生成：", os.path.exists(OUTPUT_FILE))
         print("--------------------------------")
 
     except Exception as e:
-        print("程序运行发生错误：", e)
+        print("程序运行发生错误：", repr(e))
 
     finally:
         bs.logout()
