@@ -12,6 +12,7 @@ permissions:
 jobs:
   scan:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     steps:
       - name: Checkout code
@@ -28,9 +29,13 @@ jobs:
           pip install -r requirements.txt
 
       - name: Run stock scanner
-        run: python main.py
+        run: |
+          echo "开始执行股票扫描程序"
+          python -u main.py
+          echo "股票扫描程序执行结束"
 
       - name: Save stock results
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: stock-selection-results
