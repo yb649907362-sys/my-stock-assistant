@@ -216,12 +216,13 @@ class StockAssistantApp(App):
                     lambda dt: success(result), 0
                 )
             except urllib.error.HTTPError as error:
+                code = error.code
                 message = error.read().decode(
                     "utf-8", errors="replace"
                 )
                 Clock.schedule_once(
-                    lambda dt: self.show_error(
-                        f"服务器错误 {error.code}：{message}"
+                    lambda dt, code=code, message=message: self.show_error(
+                        f"服务器错误 {code}：{message}"
                     ), 0
                 )
             except Exception as error:
@@ -334,6 +335,7 @@ class StockAssistantApp(App):
             stocks = []
 
         if not stocks:
+            self.result_label.height = dp(300)
             self.result_label.text = (
                 "暂时没有读取到选股名单。\n\n"
                 "服务器返回：\n" +
@@ -362,6 +364,9 @@ class StockAssistantApp(App):
                 lines.append(f"{index}. {stock}")
 
         self.result_label.text = "\n\n".join(lines)
+        # The results area must grow with the list; otherwise a fixed 300dp
+        # label clips nearly all of the 100 returned candidates.
+        self.result_label.height = dp(max(300, len(lines) * 52))
 
 
 if __name__ == "__main__":
