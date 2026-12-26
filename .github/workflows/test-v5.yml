@@ -29,7 +29,8 @@ jobs:
 
       - name: 检查 Python 语法
         run: |
-          python -m compileall -q config.py main.py scanner scanner_engine.py api.py
+          python -m compileall -q config.py main.py scanner scanner_engine.py api.py tests
+          python -m py_compile android/main.py
           echo "Python 语法检查通过"
 
       - name: 检查模块导入
