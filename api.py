@@ -29,8 +29,8 @@ from scanner_engine import main as run_scanner
 # 基础配置
 # ============================================================
 
-APP_NAME = "智能选股助手 V6.0"
-VERSION = "6.0"
+APP_NAME = "智能选股助手 V6.1"
+VERSION = "6.1"
 CHINA_TZ = ZoneInfo("Asia/Shanghai")
 
 app = FastAPI(
