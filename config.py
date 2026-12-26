@@ -11,7 +11,7 @@ from pathlib import Path
 # -----------------------------
 
 APP_NAME = "智能选股助手"
-VERSION = "V4.0"
+VERSION = "V6.0"
 
 
 # -----------------------------
@@ -33,7 +33,7 @@ EXCLUDE_DELISTING = True
 # 日线与周线参数
 # -----------------------------
 
-LOOKBACK_DAYS = 420
+LOOKBACK_DAYS = 320
 
 MIN_DAILY_BARS = 60
 MIN_WEEKLY_BARS = 30
@@ -81,11 +81,11 @@ GRADE_C_SCORE = 55
 # 行情与扫描参数
 # -----------------------------
 
-MAX_WORKERS = 2
+MAX_WORKERS = 3
 
-MAX_PENDING = 8
+MAX_PENDING = 12
 
-PROGRESS_INTERVAL = 50
+PROGRESS_INTERVAL = 25
 
 STALE_DAYS = 7
 
