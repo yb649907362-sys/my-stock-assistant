@@ -2,6 +2,7 @@
 The public endpoint is undocumented and may change; failures are reported explicitly.
 """
 import json
+import re
 import urllib.parse
 import urllib.request
 
@@ -22,12 +23,27 @@ def _get_json(url, headers=None, timeout=12):
         return json.loads(raw.decode("utf-8"))
 
 
+
+def normalize_baostock_code(code):
+    """Convert THS A-share codes to Baostock's sh.XXXXXX / sz.XXXXXX form."""
+    value = str(code or "").strip().lower().replace(" ", "")
+    match = re.fullmatch(r"(?:sh\.|sz\.)?(\d{6})(?:\.(?:sh|sz))?", value)
+    if not match:
+        match = re.fullmatch(r"(sh|sz)(\d{6})", value)
+        if not match:
+            return ""
+        value = match.group(2)
+    else:
+        value = match.group(1)
+    if value.startswith("60"):
+        return "sh." + value
+    if value.startswith("00"):
+        return "sz." + value
+    return ""
+
+
 def _main_board(code):
-    code = str(code or "").strip()
-    return (
-        code.startswith(("60", "00"))
-        and not code.startswith(("300", "301", "688", "689", "8", "4"))
-    )
+    return bool(normalize_baostock_code(code))
 
 
 def _number(value, default=0.0):
@@ -67,7 +83,7 @@ def fetch_ths_hotlist(period="day"):
     for row in rows:
         if not isinstance(row, dict):
             continue
-        code = str(row.get("code", "")).strip()
+        code = normalize_baostock_code(row.get("code", ""))
         if not code or code in seen:
             continue
         seen.add(code)
@@ -97,6 +113,7 @@ def technical_confirm(candidates, limit=5):
     from scanner_engine import worker_init, scan_one_stock
 
     selected = []
+    worker_errors = []
     workers = max(1, min(3, int(MAX_WORKERS)))
     stocks = [(x["代码"], x["名称"]) for x in candidates[:100]]
     with ProcessPoolExecutor(
@@ -108,10 +125,15 @@ def technical_confirm(candidates, limit=5):
         for future in as_completed(futures):
             try:
                 result, error = future.result()
-            except Exception:
+            except Exception as exc:
+                worker_errors.append(str(exc))
                 continue
             if result:
                 selected.append(result)
+    if worker_errors and not selected:
+        raise RuntimeError(
+            "技术复核工作进程未能正常运行：" + worker_errors[0][:180]
+        )
     selected.sort(
         key=lambda x: (x.get("综合评分", 0), x.get("形态评分", 0), x.get("周线评分", 0)),
         reverse=True,
