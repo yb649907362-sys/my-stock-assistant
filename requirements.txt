@@ -1,3 +1,5 @@
 baostock
-pandas
-numpy
+pandas>=2.2,<3
+numpy>=1.26,<2.3
+fastapi>=0.115,<1
+uvicorn[standard]>=0.30,<1
