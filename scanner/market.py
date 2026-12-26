@@ -121,53 +121,65 @@ def is_excluded_stock(name):
 # =====================================================
 
 def get_stock_list():
-    stocks = []
+    """Fetch the active Shanghai/Shenzhen main-board universe with bounded retries."""
+    for attempt in range(REQUEST_MAX_RETRIES + 1):
+        stocks = []
 
-    if not login_baostock():
-        return []
-
-    try:
-        log("正在获取沪深主板股票列表")
-
-        rs = bs.query_stock_basic()
-
-        if rs.error_code != "0":
-            log("获取股票列表失败：" + str(rs.error_msg))
+        if not login_baostock():
+            log(f"股票列表登录失败，第{attempt + 1}次尝试")
+            if attempt < REQUEST_MAX_RETRIES:
+                time.sleep(REQUEST_RETRY_DELAY)
+                continue
             return []
 
-        while rs.next():
-            row = rs.get_row_data()
+        try:
+            log("正在获取沪深主板股票列表")
 
-            if len(row) < 6:
-                continue
+            rs = bs.query_stock_basic()
+            if rs.error_code != "0":
+                raise RuntimeError(
+                    "获取股票列表失败：" + str(rs.error_msg)
+                )
 
-            code = row[0]
-            name = row[1]
-            status = row[5]
+            while rs.next():
+                row = rs.get_row_data()
 
-            if not code.startswith(MARKET_PREFIXES):
-                continue
+                if len(row) < 6:
+                    continue
 
-            if EXCLUDE_DELISTING and status != "1":
-                continue
+                code = row[0]
+                name = row[1]
+                status = row[5]
 
-            if is_excluded_stock(name):
-                continue
+                if not code.startswith(MARKET_PREFIXES):
+                    continue
 
-            stocks.append((code, name))
+                if EXCLUDE_DELISTING and status != "1":
+                    continue
 
-        stocks = list(dict.fromkeys(stocks))
+                if is_excluded_stock(name):
+                    continue
 
-        log(f"股票列表获取完成：{len(stocks)}只")
+                stocks.append((code, name))
 
-        return stocks
+            stocks = list(dict.fromkeys(stocks))
 
-    except Exception as e:
-        log("股票列表处理异常：" + str(e))
-        return []
+            if not stocks:
+                raise RuntimeError("行情接口返回的沪深主板股票列表为空")
 
-    finally:
-        logout_baostock()
+            log(f"股票列表获取完成：{len(stocks)}只")
+            return stocks
+
+        except Exception as exc:
+            log(f"股票列表获取异常，第{attempt + 1}次尝试：{exc}")
+
+        finally:
+            logout_baostock()
+
+        if attempt < REQUEST_MAX_RETRIES:
+            time.sleep(REQUEST_RETRY_DELAY)
+
+    return []
 
 
 # =====================================================
