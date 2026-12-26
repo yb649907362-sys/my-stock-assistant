@@ -15,6 +15,9 @@ from kivy.uix.scrollview import ScrollView
 from kivy.uix.label import Label
 from kivy.uix.button import Button
 from kivy.uix.textinput import TextInput
+from kivy.storage.jsonstore import JsonStore
+
+from server_config import SERVER_URL
 
 
 # Register a bundled Chinese font before creating any widgets.
@@ -39,6 +42,8 @@ class StockAssistantApp(App):
     def build(self):
         self.title = "智能选股助手 V5.0"
         Window.clearcolor = BG
+        self.settings_store = JsonStore(os.path.join(self.user_data_dir, "settings.json"))
+        saved = self.settings_store.get("connection") if self.settings_store.exists("connection") else {}
 
         root = BoxLayout(
             orientation="vertical",
@@ -67,7 +72,8 @@ class StockAssistantApp(App):
         ))
 
         self.url_input = TextInput(
-            hint_text="输入 Render 服务地址，例如 https://xxx.onrender.com",
+            text=saved.get("server_url", SERVER_URL),
+            hint_text="云端服务器地址",
             multiline=False,
             size_hint_y=None,
             height=dp(48),
@@ -77,7 +83,8 @@ class StockAssistantApp(App):
         content.add_widget(self.url_input)
 
         self.key_input = TextInput(
-            hint_text="输入 Render 自动生成的 API 密钥",
+            text=saved.get("api_key", ""),
+            hint_text="首次使用输入 Render 的 SCAN_API_KEY（只需输入一次）",
             multiline=False,
             password=True,
             size_hint_y=None,
@@ -94,6 +101,10 @@ class StockAssistantApp(App):
 
         content.add_widget(self.make_button(
             "测试云端连接", self.test_connection
+        ))
+
+        content.add_widget(self.make_label(
+            "密钥首次输入后会保存在本机；连接成功后可直接扫描。", 11, MUTED, 34
         ))
 
         content.add_widget(self.make_label(
@@ -227,7 +238,15 @@ class StockAssistantApp(App):
     def show_error(self, message):
         self.status_label.text = "请求失败：" + message[:300]
 
+    def save_connection_settings(self):
+        self.settings_store.put(
+            "connection",
+            server_url=self.url_input.text.strip().rstrip("/"),
+            api_key=self.key_input.text.strip()
+        )
+
     def test_connection(self, instance):
+        self.save_connection_settings()
         self.status_label.text = "正在连接云端……"
 
         self.run_background(
@@ -251,10 +270,23 @@ class StockAssistantApp(App):
 
     def scan_success(self, result):
         self.status_label.text = (
-            "扫描任务已提交：" +
-            json.dumps(result, ensure_ascii=False)[:180]
+            "扫描任务已提交，正在自动跟踪进度……"
+        )
+        self.progress_label.text = json.dumps(
+            result, ensure_ascii=False
+        )[:500]
+        if getattr(self, "poll_event", None):
+            self.poll_event.cancel()
+        self.poll_event = Clock.schedule_interval(
+            self.poll_scan_status, 5
         )
         self.refresh_status(None)
+
+    def poll_scan_status(self, dt):
+        self.run_background(
+            lambda: self.request_api("/status"),
+            self.status_success
+        )
 
     def refresh_status(self, instance):
         self.progress_label.text = "正在获取扫描进度……"
@@ -268,8 +300,21 @@ class StockAssistantApp(App):
         self.progress_label.text = json.dumps(
             result, ensure_ascii=False, indent=2
         )[:1500]
+        state = str(result.get("status", "")).lower() if isinstance(result, dict) else ""
+        if state in ("success", "completed", "done"):
+            if getattr(self, "poll_event", None):
+                self.poll_event.cancel()
+                self.poll_event = None
+            self.status_label.text = "扫描完成，正在自动获取最新名单……"
+            self.get_results(None)
+        elif state in ("failed", "error"):
+            if getattr(self, "poll_event", None):
+                self.poll_event.cancel()
+                self.poll_event = None
+            self.status_label.text = "扫描失败，请查看扫描进度中的错误信息。"
 
     def get_results(self, instance):
+        self.save_connection_settings()
         self.result_label.text = "正在获取最新选股名单……"
 
         self.run_background(
