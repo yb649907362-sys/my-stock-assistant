@@ -81,9 +81,9 @@ GRADE_C_SCORE = 55
 # 行情与扫描参数
 # -----------------------------
 
-MAX_WORKERS = 3
+MAX_WORKERS = 2
 
-MAX_PENDING = 12
+MAX_PENDING = 8
 
 PROGRESS_INTERVAL = 50
 
