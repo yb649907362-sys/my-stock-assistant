@@ -54,6 +54,11 @@ jobs:
           print("API 路由检查通过")
           PY
 
+      - name: 验证 Baostock 行情源与子进程扫描
+        timeout-minutes: 5
+        run: |
+          python -m tests.market_smoke
+
       - name: 启动 API 服务
         run: |
           export SCAN_API_KEY=ci-test-secret
