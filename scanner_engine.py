@@ -137,14 +137,15 @@ def worker_init():
     try:
         WORKER_READY = bool(login_baostock())
 
-        if WORKER_READY:
-            log("行情接口登录成功")
-        else:
-            log("行情接口登录失败")
+        if not WORKER_READY:
+            raise RuntimeError("Baostock 行情接口登录失败，终止扫描工作进程")
+
+        log("行情接口登录成功")
 
     except Exception as exc:
         WORKER_READY = False
         log(f"工作进程初始化失败：{exc}")
+        raise
 
 
 # ============================================================
