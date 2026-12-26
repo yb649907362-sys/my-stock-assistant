@@ -1,105 +1,106 @@
 
-import baostock as bs
-import pandas as pd
-import numpy as np
 import os
 import time
 from datetime import datetime, timedelta
 from concurrent.futures import ProcessPoolExecutor, wait, FIRST_COMPLETED
 
+import baostock as bs
+import pandas as pd
+import numpy as np
+
 
 # =====================================================
-# V3.0 自动选股系统
+# V3.1 配置
 # =====================================================
-
-START_DATE = "2025-01-01"
 
 OUTPUT_FILE = "选股结果_V3.csv"
+
+# 最近300个自然日，满足周线MA20计算需要
+LOOKBACK_DAYS = 300
 
 MAX_WORKERS = 3
 MAX_PENDING = MAX_WORKERS * 4
 
 PRICE_LIMIT = 100.0
-
-# 均线粘合阈值：3%
 MA_CONVERGENCE_LIMIT = 3.0
-
-# 数据超过7个自然日未更新，视为过期
 STALE_DAYS = 7
-
-# 综合评分最低入选线
 MIN_SCORE = 45
 
 PROGRESS_INTERVAL = 50
 
 
 # =====================================================
-# 工作进程登录行情接口
+# 多进程登录
 # =====================================================
 
-def worker_init():
+worker_login_ok = False
 
+
+def worker_init():
     global worker_login_ok
 
     try:
         lg = bs.login()
-
-        worker_login_ok = (
-            lg.error_code == "0"
-        )
-
+        worker_login_ok = (lg.error_code == "0")
     except Exception:
         worker_login_ok = False
 
 
 # =====================================================
-# 获取股票列表
+# 获取主板股票列表
 # =====================================================
 
 def get_stock_list():
 
-    lg = bs.login()
-
-    if lg.error_code != "0":
-        print("行情接口登录失败")
-        return []
-
-    rs = bs.query_stock_basic()
-
     stocks = []
 
-    while rs.error_code == "0" and rs.next():
+    try:
+        lg = bs.login()
 
-        row = rs.get_row_data()
+        if lg.error_code != "0":
+            print("股票列表接口登录失败")
+            return []
 
-        code = row[0]
-        name = row[1]
+        rs = bs.query_stock_basic()
 
-        # 只保留沪市主板和深市主板
-        if not (
-            code.startswith("sh.60")
-            or code.startswith("sz.00")
-        ):
-            continue
+        if rs.error_code != "0":
+            print("获取股票列表失败")
+            return []
 
-        # 排除风险警示和退市类股票
-        upper_name = name.upper()
+        while rs.next():
 
-        if (
-            "ST" in upper_name
-            or "退" in name
-        ):
-            continue
+            row = rs.get_row_data()
 
-        stocks.append((code, name))
+            code = row[0]
+            name = row[1]
 
-    bs.logout()
+            if not (
+                code.startswith("sh.60")
+                or code.startswith("sz.00")
+            ):
+                continue
+
+            upper_name = name.upper()
+
+            if "ST" in upper_name or "退" in name:
+                continue
+
+            stocks.append((code, name))
+
+    except Exception as e:
+        print("获取股票列表异常：", e)
+
+    finally:
+        try:
+            bs.logout()
+        except Exception:
+            pass
 
     return stocks
 
 
 # =====================================================
-# 安全保存CSV
+# 安全保存
 # =====================================================
 
 def safe_save(df, filename):
@@ -112,92 +113,114 @@ def safe_save(df, filename):
         encoding="utf-8-sig"
     )
 
-    os.replace(
-        temp_file,
-        filename
+    os.replace(temp_file, filename)
+
+
+# =====================================================
+# 获取并整理行情数据
+# =====================================================
+
+def get_daily_data(code):
+
+    end_date = datetime.now().strftime("%Y-%m-%d")
+
+    start_date = (
+        datetime.now() - timedelta(days=LOOKBACK_DAYS)
+    ).strftime("%Y-%m-%d")
+
+    rs = bs.query_history_k_data_plus(
+        code,
+        "date,open,high,low,close,volume,tradestatus",
+        start_date=start_date,
+        end_date=end_date,
+        frequency="d",
+        adjustflag="2"
     )
 
+    if rs.error_code != "0":
+        return None
 
-# =====================================================
-# 计算技术指标
-# =====================================================
+    rows = []
 
-def calculate_indicators(df):
+    while rs.next():
+        rows.append(rs.get_row_data())
 
-    df = df.copy()
+    if not rows:
+        return None
 
+    df = pd.DataFrame(rows, columns=rs.fields)
+
+    # 一次性转换数值字段
     numeric_cols = [
-        "open",
-        "high",
-        "low",
-        "close",
-        "volume"
+        "open", "high", "low", "close", "volume"
     ]
 
     for col in numeric_cols:
-
         df[col] = pd.to_numeric(
-            df[col],
-            errors="coerce"
+            df[col], errors="coerce"
         )
 
     df["date"] = pd.to_datetime(
-        df["date"],
-        errors="coerce"
+        df["date"], errors="coerce"
     )
 
     df = df.dropna(
-        subset=["date", "close", "volume"]
+        subset=["date", "close", "high", "volume"]
     )
+
+    # 只保留正常交易日
+    df = df[
+        df["tradestatus"].astype(str) == "1"
+    ]
 
     df = df[
         (df["close"] > 0)
         & (df["volume"] > 0)
     ]
 
-    df = df.sort_values("date")
-    df = df.drop_duplicates("date")
+    df = (
+        df.sort_values("date")
+        .drop_duplicates("date")
+        .reset_index(drop=True)
+    )
 
     if len(df) < 60:
         return None
 
-    # -------------------------
-    # 日线均线
-    # -------------------------
+    return df
 
-    for n in [5, 10, 20, 60, 120]:
 
-        df[f"MA{n}"] = (
-            df["close"]
-            .rolling(n)
-            .mean()
-        )
+# =====================================================
+# 日线指标
+# =====================================================
 
-    # 成交量均线
-    df["VOL5"] = (
-        df["volume"]
-        .rolling(5)
-        .mean()
+def calculate_daily(df):
+
+    df = df.copy()
+
+    df["MA5"] = df["close"].rolling(5).mean()
+    df["MA10"] = df["close"].rolling(10).mean()
+    df["MA20"] = df["close"].rolling(20).mean()
+
+    df["VOL5"] = df["volume"].rolling(5).mean()
+
+    # 前20个交易日最高价，不包含当天
+    df["BOX_HIGH"] = (
+        df["high"].shift(1).rolling(20).max()
     )
 
-    # 前20日最高价，不包含今天
-    df["前20日最高"] = (
-        df["high"]
-        .shift(1)
-        .rolling(20)
-        .max()
-    )
-
-    # 近5日涨幅
-    df["近5日涨幅"] = (
-        df["close"]
-        / df["close"].shift(5)
-        - 1
+    df["CHANGE5"] = (
+        df["close"] / df["close"].shift(5) - 1
     ) * 100
 
-    # -------------------------
-    # 周线指标
-    # -------------------------
+    return df
+
+
+# =====================================================
+# 周线指标
+# =====================================================
+
+def calculate_weekly(df):
 
     weekly = (
         df.set_index("date")
@@ -207,124 +230,86 @@ def calculate_indicators(df):
             "volume": "sum"
         })
         .dropna(subset=["close"])
+        .reset_index()
     )
 
-    # 不使用尚未结束的当前周
-    today = pd.Timestamp.now().normalize()
-
-    if (
-        len(weekly) > 0
-        and weekly.index[-1] > today
-    ):
-        weekly = weekly.iloc[:-1]
-
-    for n in [5, 10, 20]:
-
-        weekly[f"WMA{n}"] = (
-            weekly["close"]
-            .rolling(n)
-            .mean()
-        )
-
+    # 周线必须有足够数据
     if len(weekly) < 25:
         return None
 
-    return df, weekly
+    weekly["WMA5"] = weekly["close"].rolling(5).mean()
+    weekly["WMA10"] = weekly["close"].rolling(10).mean()
+    weekly["WMA20"] = weekly["close"].rolling(20).mean()
+
+    return weekly
 
 
 # =====================================================
-# 100分综合评分
+# 综合评分
 # =====================================================
 
 def score_stock(df, weekly, code, name):
 
     latest = df.iloc[-1]
     previous = df.iloc[-2]
-
     week = weekly.iloc[-1]
 
-    # 取值
     close = float(latest["close"])
 
     ma5 = float(latest["MA5"])
     ma10 = float(latest["MA10"])
     ma20 = float(latest["MA20"])
 
-    if not all(
-        np.isfinite(x)
-        for x in [close, ma5, ma10, ma20]
-    ):
-        return None
-
-    if min(ma5, ma10, ma20) <= 0:
-        return None
-
-    # 周线均线
     wclose = float(week["close"])
     wma5 = float(week["WMA5"])
     wma10 = float(week["WMA10"])
     wma20 = float(week["WMA20"])
 
-    if not all(
-        np.isfinite(x)
-        for x in [wclose, wma5, wma10, wma20]
-    ):
+    values = [
+        close, ma5, ma10, ma20,
+        wclose, wma5, wma10, wma20
+    ]
+
+    if not all(np.isfinite(x) for x in values):
+        return None
+
+    if min(ma5, ma10, ma20, wma5, wma10, wma20) <= 0:
         return None
 
     score = 0
-
     reasons = []
 
-    # =================================================
     # 1. 周线趋势：25分
-    # =================================================
-
-    weekly_score = 0
-
     if wclose > wma20:
-        weekly_score += 10
+        score += 10
         reasons.append("周收盘站上周MA20")
 
     if wma5 > wma10 > wma20:
-        weekly_score += 10
+        score += 10
         reasons.append("周线均线多头排列")
 
-    if len(weekly) >= 6:
+    old_wma20 = weekly["WMA20"].iloc[-6]
 
-        old_wma20 = weekly["WMA20"].iloc[-6]
+    if pd.notna(old_wma20) and wma20 > float(old_wma20):
+        score += 5
+        reasons.append("周MA20向上")
 
-        if pd.notna(old_wma20) and wma20 > old_wma20:
-            weekly_score += 5
-            reasons.append("周MA20向上")
-
-    score += weekly_score
-
-    # =================================================
     # 2. 日线趋势：20分
-    # =================================================
-
-    daily_score = 0
-
     if close > ma20:
-        daily_score += 8
+        score += 8
         reasons.append("收盘站上MA20")
 
     if ma5 > ma10 > ma20:
-        daily_score += 7
+        score += 7
         reasons.append("日线均线多头排列")
 
     old_ma20 = df["MA20"].iloc[-6]
 
-    if pd.notna(old_ma20) and ma20 > old_ma20:
-        daily_score += 5
+    if pd.notna(old_ma20) and ma20 > float(old_ma20):
+        score += 5
         reasons.append("日MA20向上")
 
-    score += daily_score
-
-    # =================================================
     # 3. 均线粘合：15分
-    # =================================================
-
     convergence = (
         max(ma5, ma10, ma20)
         - min(ma5, ma10, ma20)
@@ -341,34 +326,27 @@ def score_stock(df, weekly, code, name):
     elif convergence <= 8:
         score += 5
 
-    # =================================================
-    # 4. 成交量分析：15分
-    # =================================================
-
+    # 4. 成交量：15分
     today_volume = float(latest["volume"])
     previous_volume = float(previous["volume"])
 
     if previous_volume <= 0:
         return None
 
-    volume_ratio = (
-        today_volume / previous_volume
-    )
+    volume_ratio = today_volume / previous_volume
 
     price_change = (
         close / float(previous["close"]) - 1
     ) * 100
 
-    volume_score = 0
-
-    if 1.2 <= volume_ratio <= 3.0:
+    if 1.2 <= volume_ratio <= 3:
         volume_score = 12
         reasons.append("温和放量")
 
-    elif 1.0 <= volume_ratio < 1.2:
+    elif 1 <= volume_ratio < 1.2:
         volume_score = 8
 
-    elif volume_ratio > 3.0:
+    elif volume_ratio > 3:
         volume_score = 8
         reasons.append("明显放量")
 
@@ -376,22 +354,15 @@ def score_stock(df, weekly, code, name):
         volume_score = 5
         reasons.append("成交量缩小")
 
-    # 放量下跌，降低量价评分
     if price_change < -1 and volume_ratio > 1.5:
-
         volume_score = 0
-
         reasons.append("放量下跌，注意风险")
 
     score += volume_score
 
-    # =================================================
     # 5. 缩量回踩：10分
-    # =================================================
-
-    distance_ma10 = abs(
-        close - ma10
-    ) / ma10 * 100
+    distance_ma10 = abs(close - ma10) / ma10 * 100
+    distance_ma20 = abs(close - ma20) / ma20 * 100
 
     pullback_score = 0
 
@@ -401,78 +372,53 @@ def score_stock(df, weekly, code, name):
         and -3 <= price_change <= 2
         and volume_ratio <= 1.1
     ):
-
         pullback_score = 10
-
         reasons.append("MA10附近缩量回踩")
 
     elif (
         close >= ma20
-        and abs(close - ma20) / ma20 * 100 <= 3
+        and distance_ma20 <= 3
         and volume_ratio < 1
     ):
-
         pullback_score = 7
-
         reasons.append("MA20附近缩量企稳")
 
     score += pullback_score
 
-    # =================================================
     # 6. 箱体突破：10分
-    # =================================================
-
+    box_high = latest["BOX_HIGH"]
     breakout_score = 0
-
-    box_high = latest["前20日最高"]
 
     if (
         pd.notna(box_high)
         and close > float(box_high)
         and volume_ratio >= 1.2
     ):
-
         breakout_score = 10
-
         reasons.append("放量突破20日箱体")
 
     score += breakout_score
 
-    # =================================================
     # 7. 价格位置：5分
-    # =================================================
-
-    distance_ma20 = (
-        close / ma20 - 1
-    ) * 100
-
-    position_score = 0
+    distance_ma20 = (close / ma20 - 1) * 100
 
     if -2 <= distance_ma20 <= 5:
-        position_score = 5
+        score += 5
         reasons.append("价格靠近MA20")
 
     elif -5 <= distance_ma20 <= 8:
-        position_score = 3
+        score += 3
 
     elif distance_ma20 > 15:
         reasons.append("价格明显偏离MA20")
 
-    score += position_score
-
-    # =================================================
     # 信号分类
-    # =================================================
+    change5 = float(latest["CHANGE5"])
 
-    if (
-        distance_ma20 > 12
-        or float(latest["近5日涨幅"]) > 15
-    ):
-
+    if distance_ma20 > 12 or change5 > 15:
         signal = "高位偏离，谨慎观察"
 
     elif breakout_score == 10:
-
         signal = "放量突破型"
 
     elif (
@@ -480,30 +426,20 @@ def score_stock(df, weekly, code, name):
         and volume_ratio <= 1.1
         and close >= ma20
     ):
-
         signal = "均线粘合蓄势型"
 
     elif pullback_score > 0:
-
         signal = "缩量回踩型"
 
     else:
-
         signal = "趋势跟踪型"
-
-    # =================================================
-    # 评分等级
-    # =================================================
 
     if score >= 75:
         grade = "A"
-
     elif score >= 60:
         grade = "B"
-
     elif score >= 45:
         grade = "C"
-
     else:
         grade = "D"
 
@@ -512,24 +448,17 @@ def score_stock(df, weekly, code, name):
         "名称": name,
         "日期": latest["date"].strftime("%Y-%m-%d"),
         "收盘价": round(close, 2),
-
         "MA5": round(ma5, 2),
         "MA10": round(ma10, 2),
         "MA20": round(ma20, 2),
-
         "周收盘价": round(wclose, 2),
         "周MA5": round(wma5, 2),
         "周MA10": round(wma10, 2),
         "周MA20": round(wma20, 2),
-
         "均线粘合率%": round(convergence, 2),
         "成交量比": round(volume_ratio, 2),
-        "近5日涨幅%": round(
-            float(latest["近5日涨幅"]), 2
-        ),
-
+        "近5日涨幅%": round(change5, 2),
         "距MA20偏离%": round(distance_ma20, 2),
-
         "综合评分": score,
         "等级": grade,
         "信号类型": signal,
@@ -548,69 +477,15 @@ def scan_one_stock(stock):
     try:
 
         if not worker_login_ok:
-            return None, code + "：行情接口登录失败"
+            return None, code + "：进程登录失败"
 
-        end_date = datetime.now().strftime("%Y-%m-%d")
+        df = get_daily_data(code)
 
-        rs = bs.query_history_k_data_plus(
-            code,
-            "date,code,open,high,low,close,volume,tradestatus",
-            start_date=START_DATE,
-            end_date=end_date,
-            frequency="d",
-            adjustflag="2"
-        )
-
-        if rs.error_code != "0":
-            return None, code + "：行情请求失败"
-
-        rows = []
-
-        while rs.next():
-            rows.append(rs.get_row_data())
-
-        if not rows:
+        if df is None:
             return None, None
 
-        df = pd.DataFrame(
-            rows,
-            columns=rs.fields
-        )
+        latest_date = df["date"].iloc[-1]
 
-        # 只保留正常交易日
-        if "tradestatus" in df.columns:
-
-            df = df[
-                df["tradestatus"].astype(str) == "1"
-            ]
-
-        if len(df) < 60:
-            return None, None
-
-        df["close"] = pd.to_numeric(
-            df["close"],
-            errors="coerce"
-        )
-
-        # 价格过滤
-        latest_close = df["close"].iloc[-1]
-
-        if pd.isna(latest_close):
-            return None, None
-
-        if latest_close > PRICE_LIMIT:
-            return None, None
-
-        result = calculate_indicators(df)
-
-        if result is None:
-            return None, None
-
-        daily, weekly = result
-
-        latest_date = daily["date"].iloc[-1]
-
-        # 过期数据过滤
         stale_days = (
             pd.Timestamp.now().normalize()
             - latest_date.normalize()
@@ -619,11 +494,21 @@ def scan_one_stock(stock):
         if stale_days > STALE_DAYS:
             return None, None
 
+        close = float(df["close"].iloc[-1])
+
+        if close > PRICE_LIMIT:
+            return None, None
+
+        # 计算日线和周线
+        df = calculate_daily(df)
+
+        weekly = calculate_weekly(df)
+
+        if weekly is None:
+            return None, None
+
         result = score_stock(
-            daily,
-            weekly,
-            code,
-            name
+            df, weekly, code, name
         )
 
         if result is None:
@@ -635,7 +520,6 @@ def scan_one_stock(stock):
         return result, None
 
     except Exception as e:
-
         return None, code + "：" + str(e)
 
 
@@ -648,16 +532,16 @@ def main():
     start_time = time.time()
 
     print("=" * 45)
-    print("自动选股系统 V3.0 启动")
+    print("自动选股系统 V3.1 启动")
     print("均线粘合阈值：3%")
-    print("综合评分最低入选线：45分")
+    print("行情读取范围：最近300个自然日")
+    print("工作进程：", MAX_WORKERS)
     print("=" * 45)
 
     stocks = get_stock_list()
 
     if not stocks:
-
-        print("未获取到股票列表")
+        print("没有获取到股票列表")
         return
 
     total = len(stocks)
@@ -665,7 +549,6 @@ def main():
     print("股票总数：", total)
 
     results = []
-
     failed = 0
     completed = 0
 
@@ -678,7 +561,6 @@ def main():
 
         pending = set()
 
-        # 先提交有限数量的任务
         for _ in range(min(MAX_PENDING, total)):
 
             stock = next(stock_iter, None)
@@ -687,10 +569,7 @@ def main():
                 break
 
             pending.add(
-                executor.submit(
-                    scan_one_stock,
-                    stock
-                )
+                executor.submit(scan_one_stock, stock)
             )
 
         while pending:
@@ -705,7 +584,6 @@ def main():
                 completed += 1
 
                 try:
-
                     result, error = future.result()
 
                     if result is not None:
@@ -713,34 +591,40 @@ def main():
 
                     if error:
                         failed += 1
+                        print(error)
 
-                except Exception:
+                except Exception as e:
                     failed += 1
+                    print("任务异常：", e)
 
-                # 补充新任务
                 stock = next(stock_iter, None)
 
                 if stock is not None:
-
                     pending.add(
                         executor.submit(
-                            scan_one_stock,
-                            stock
+                            scan_one_stock, stock
                         )
                     )
 
-                if completed % PROGRESS_INTERVAL == 0:
+                if (
+                    completed % PROGRESS_INTERVAL == 0
+                    or completed == total
+                ):
+                    elapsed = time.time() - start_time
+
+                    speed = (
+                        completed / elapsed
+                        if elapsed > 0 else 0
+                    )
 
                     print(
                         f"扫描进度：{completed}/{total}，"
                         f"入选：{len(results)}，"
-                        f"失败：{failed}"
+                        f"失败：{failed}，"
+                        f"速度：{speed:.2f}只/秒"
                     )
 
-    # =================================================
-    # 排序和保存
-    # =================================================
-
+    # 保存结果
     if results:
 
         result_df = pd.DataFrame(results)
@@ -750,59 +634,35 @@ def main():
             ascending=[False, False]
         )
 
-        safe_save(
-            result_df,
-            OUTPUT_FILE
-        )
+        safe_save(result_df, OUTPUT_FILE)
 
-        print("\n前20名候选股票：")
-
-        print(
-            result_df.head(20).to_string(
-                index=False
-            )
-        )
+        print("\n评分前20名：")
+        print(result_df.head(20).to_string(index=False))
 
     else:
 
-        print("本次没有符合最低评分条件的股票")
-
-        empty_df = pd.DataFrame(
+        result_df = pd.DataFrame(
             columns=[
-                "代码",
-                "名称",
-                "日期",
-                "收盘价",
-                "综合评分",
-                "等级",
-                "信号类型"
+                "代码", "名称", "日期", "收盘价",
+                "综合评分", "等级", "信号类型"
             ]
         )
 
-        safe_save(
-            empty_df,
-            OUTPUT_FILE
-        )
+        safe_save(result_df, OUTPUT_FILE)
+
+        print("本次没有符合最低评分条件的股票")
 
     elapsed = time.time() - start_time
 
     print("\n" + "=" * 45)
-
-    print("V3.0扫描完成")
-
+    print("V3.1扫描完成")
     print("总扫描数量：", total)
-
     print("符合条件数量：", len(results))
-
     print("失败数量：", failed)
-
     print("总耗时：", round(elapsed, 1), "秒")
-
     print("结果文件：", OUTPUT_FILE)
-
     print("=" * 45)
 
 
 if __name__ == "__main__":
-
     main()
