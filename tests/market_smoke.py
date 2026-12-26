@@ -21,8 +21,8 @@ def worker_smoke(stock):
 
 def main():
     stocks = get_stock_list()
-    if len(stocks) < 1000:
-        raise RuntimeError(f"Unexpectedly small main-board universe: {len(stocks)}")
+    if len(stocks) < 2500:
+        raise RuntimeError(f"Incomplete main-board universe: {len(stocks)}")
 
     sample = next((item for item in stocks if item[0] == "sh.600000"), stocks[0])
     print(f"Main-board universe loaded: {len(stocks)} stocks; sample={sample}")
