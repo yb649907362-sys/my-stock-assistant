@@ -263,6 +263,20 @@ def start_scan(
 
     try:
 
+        # Publish the new run state before returning from /scan. Otherwise the
+        # Android client can read the previous run's "success" status in the
+        # small window before the background thread writes its first update.
+        write_status({
+            "status": "running",
+            "progress": 0,
+            "total": 0,
+            "completed": 0,
+            "selected": 0,
+            "failed": 0,
+            "message": "扫描任务已排队，正在准备行情列表",
+            "started_at": now_text(),
+        })
+
         scan_thread = threading.Thread(
             target=scan_worker,
             name="stock-scan-worker",
