@@ -184,7 +184,7 @@ def health():
     return {
         "status": "ok",
         "version": VERSION,
-            "time": now_text(),
+        "time": now_text(),
     }
 
 
