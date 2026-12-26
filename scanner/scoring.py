@@ -1,279 +1,273 @@
 
 # =====================================================
-# 智能选股助手 V4.1
-# 日线 + 周线双周期评分引擎
+# 智能选股助手 V4.0
+# 综合评分模块 - 日线周线双周期版
 # =====================================================
 
 import pandas as pd
 
 from config import (
+    MIN_SCORE,
     GRADE_A_SCORE,
     GRADE_B_SCORE,
     GRADE_C_SCORE,
 )
 
 
-def calculate_score(df, pattern_result=None, weekly=None):
+def number(value, default=0):
+    try:
+        result = float(value)
 
-    result = {
-        "综合评分": 0,
-        "趋势评分": 0,
-        "量价评分": 0,
-        "形态评分": 0,
-        "位置评分": 0,
-        "周线评分": 0,
-        "评级": "D",
-        "评分说明": []
-    }
+        if pd.isna(result):
+            return default
 
-    if df is None or len(df) < 60:
         return result
 
-    d = df.copy()
+    except (TypeError, ValueError):
+        return default
 
-    required = [
-        "close", "volume",
-        "MA5", "MA10", "MA20", "MA60"
-    ]
 
-    if not all(col in d.columns for col in required):
-        return result
+# =====================================================
+# 日线趋势评分 20分
+# =====================================================
 
-    d = d.dropna(subset=required).reset_index(drop=True)
+def trend_score(df):
 
-    if len(d) < 20:
-        return result
+    last = df.iloc[-1]
 
-    last = d.iloc[-1]
-    prev = d.iloc[-2]
+    close = number(last["close"])
+    ma5 = number(last["MA5"])
+    ma10 = number(last["MA10"])
+    ma20 = number(last["MA20"])
 
-    close = float(last["close"])
-    volume = float(last["volume"])
+    score = 0
 
-    ma5 = float(last["MA5"])
-    ma10 = float(last["MA10"])
-    ma20 = float(last["MA20"])
-    ma60 = float(last["MA60"])
-
-    if min(close, ma5, ma10, ma20, ma60) <= 0:
-        return result
-
-    # =================================================
-    # 一、日线趋势评分：20分
-    # =================================================
-
-    trend = 0
+    if close > ma5:
+        score += 5
 
     if ma5 > ma10:
-        trend += 5
-        result["评分说明"].append("日线短期均线向上")
+        score += 5
 
     if ma10 > ma20:
-        trend += 5
-        result["评分说明"].append("日线中期均线向上")
+        score += 5
 
     if close > ma20:
-        trend += 4
-        result["评分说明"].append("收盘站上20日线")
+        score += 5
 
-    if ma20 > ma60:
-        trend += 4
-        result["评分说明"].append("中长期趋势改善")
+    return score
 
-    if close >= ma5:
-        trend += 2
 
-    result["趋势评分"] = min(trend, 20)
+# =====================================================
+# 量价评分 15分
+# =====================================================
 
-    # =================================================
-    # 二、量价评分：15分
-    # =================================================
+def volume_price_score(df):
 
-    volume_score = 0
+    last = df.iloc[-1]
 
-    previous_avg = last.get("前5日均量", None)
+    volume = number(last["volume"])
+    vol_ma5 = number(last.get("VOL_MA5", 0))
+    vol_ma10 = number(last.get("VOL_MA10", 0))
 
-    if previous_avg is not None and pd.notna(previous_avg):
+    close = number(last["close"])
+    open_price = number(last["open"])
 
-        previous_avg = float(previous_avg)
+    score = 0
 
-        if previous_avg > 0:
+    if vol_ma5 > 0:
 
-            volume_ratio = volume / previous_avg
+        ratio = volume / vol_ma5
 
-            if 1.2 <= volume_ratio <= 2.5:
-                volume_score += 8
-                result["评分说明"].append("成交量温和放大")
+        if 1.2 <= ratio <= 2.5:
+            score += 6
 
-            elif 1.0 <= volume_ratio < 1.2:
-                volume_score += 5
+        elif 1.0 <= ratio < 1.2:
+            score += 4
 
-            elif 0.7 <= volume_ratio < 1.0:
-                volume_score += 7
-                result["评分说明"].append("成交量适度收缩")
+        elif 0.7 <= ratio < 1.0:
+            score += 3
 
-    previous_close = float(prev["close"])
+    if vol_ma10 > 0 and vol_ma5 > vol_ma10:
+        score += 4
 
-    if close > previous_close:
-        volume_score += 7
-        result["评分说明"].append("收盘价上涨")
+    if close > open_price:
+        score += 5
 
-    elif close == previous_close:
-        volume_score += 4
+    return min(15, score)
 
-    result["量价评分"] = min(volume_score, 15)
 
-    # =================================================
-    # 三、形态评分：30分
-    # =================================================
+# =====================================================
+# 形态评分 30分
+# =====================================================
 
-    pattern_score = 0
+def pattern_score(pattern_result):
 
-    if pattern_result:
+    if not isinstance(pattern_result, dict):
+        return 0
 
-        pattern_flags = [
-            ("底部蓄势", 10),
-            ("涨停回调", 10),
-            ("箱体突破", 10),
-            ("缩量回踩", 9),
-            ("均线企稳", 6),
-            ("止跌反弹", 5),
-        ]
-
-        for key, points in pattern_flags:
-
-            if pattern_result.get(key, False):
-                pattern_score += points
-
-        result["评分说明"].extend(
-            pattern_result.get("形态说明", [])
-        )
-
-    result["形态评分"] = min(pattern_score, 30)
-
-    # =================================================
-    # 四、价格位置评分：15分
-    # =================================================
-
-    recent = d.tail(60)
-
-    high60 = float(recent["close"].max())
-    low60 = float(recent["close"].min())
-
-    position_score = 0
-
-    if high60 > low60:
-
-        position = (
-            (close - low60) /
-            (high60 - low60)
-        )
-
-        if position <= 0.35:
-            position_score = 15
-            result["评分说明"].append("处于60日相对低位")
-
-        elif position <= 0.55:
-            position_score = 12
-            result["评分说明"].append("处于相对低位区域")
-
-        elif position <= 0.75:
-            position_score = 9
-            result["评分说明"].append("处于中间位置")
-
-        elif position <= 0.90:
-            position_score = 4
-            result["评分说明"].append("接近阶段高位")
-
-        else:
-            position_score = 1
-            result["评分说明"].append("处于阶段高位")
-
-    result["位置评分"] = position_score
-
-    # =================================================
-    # 五、周线趋势评分：20分
-    # =================================================
-
-    weekly_score = 0
-
-    if weekly is not None and not weekly.empty:
-
-        w = weekly.dropna(
-            subset=["close", "MA5", "MA10", "MA20"]
-        )
-
-        if not w.empty:
-
-            wlast = w.iloc[-1]
-
-            wclose = float(wlast["close"])
-            wma5 = float(wlast["MA5"])
-            wma10 = float(wlast["MA10"])
-            wma20 = float(wlast["MA20"])
-
-            if min(wclose, wma5, wma10, wma20) > 0:
-
-                if wma5 > wma10 > wma20:
-                    weekly_score += 8
-                    result["评分说明"].append("周线均线多头排列")
-
-                elif wma5 > wma10:
-                    weekly_score += 5
-                    result["评分说明"].append("周线短期趋势改善")
-
-                elif wma5 < wma10 < wma20:
-                    weekly_score += 1
-                    result["评分说明"].append("周线均线仍偏弱")
-
-                else:
-                    weekly_score += 3
-                    result["评分说明"].append("周线处于整理状态")
-
-                if wclose > wma20:
-                    weekly_score += 6
-                    result["评分说明"].append("周收盘站上周MA20")
-
-                elif wclose >= wma20 * 0.97:
-                    weekly_score += 3
-
-                if wma20 >= float(w.iloc[-2]["MA20"]) if len(w) >= 2 else False:
-                    weekly_score += 3
-                    result["评分说明"].append("周MA20保持上行")
-
-                if wclose >= wma5:
-                    weekly_score += 3
-
-    result["周线评分"] = min(weekly_score, 20)
-
-    # =================================================
-    # 六、综合评分：100分
-    # =================================================
-
-    total = (
-        result["趋势评分"]
-        + result["量价评分"]
-        + result["形态评分"]
-        + result["位置评分"]
-        + result["周线评分"]
+    score = number(
+        pattern_result.get("形态评分", 0)
     )
 
-    result["综合评分"] = min(int(total), 100)
+    return max(
+        0,
+        min(30, int(score))
+    )
 
-    # =================================================
-    # 七、评级
-    # =================================================
+
+# =====================================================
+# 位置评分 15分
+# =====================================================
+
+def position_score(df):
+
+    last = df.iloc[-1]
+
+    close = number(last["close"])
+    ma20 = number(last["MA20"])
+
+    if close <= 0 or ma20 <= 0:
+        return 0
+
+    distance = (
+        close - ma20
+    ) / ma20 * 100
+
+    score = 0
+
+    if -3 <= distance <= 3:
+        score = 15
+
+    elif -5 <= distance < -3:
+        score = 12
+
+    elif 3 < distance <= 6:
+        score = 12
+
+    elif -8 <= distance < -5:
+        score = 8
+
+    elif 6 < distance <= 10:
+        score = 8
+
+    elif distance > 10:
+        score = 4
+
+    return score
+
+
+# =====================================================
+# 周线评分 20分
+# =====================================================
+
+def weekly_score(weekly):
+
+    if (
+        weekly is None
+        or weekly.empty
+        or len(weekly) < 20
+    ):
+        return 0
+
+    last = weekly.iloc[-1]
+
+    close = number(last["close"])
+    ma5 = number(last["MA5"])
+    ma10 = number(last["MA10"])
+    ma20 = number(last["MA20"])
+
+    score = 0
+
+    if close > ma5:
+        score += 5
+
+    if ma5 > ma10:
+        score += 5
+
+    if ma10 > ma20:
+        score += 5
+
+    if close > ma20:
+        score += 5
+
+    return score
+
+
+# =====================================================
+# 综合评分
+# =====================================================
+
+def calculate_score(
+    df,
+    pattern_result=None,
+    weekly=None
+):
+
+    if (
+        df is None
+        or df.empty
+        or len(df) < 20
+    ):
+        return {
+            "综合评分": 0,
+            "趋势评分": 0,
+            "量价评分": 0,
+            "形态评分": 0,
+            "位置评分": 0,
+            "周线评分": 0,
+            "评级": "未达标",
+            "评分说明": ["日线数据不足"]
+        }
+
+    trend = trend_score(df)
+    volume = volume_price_score(df)
+    pattern = pattern_score(pattern_result)
+    position = position_score(df)
+    weekly_points = weekly_score(weekly)
+
+    total = (
+        trend
+        + volume
+        + pattern
+        + position
+        + weekly_points
+    )
+
+    total = min(100, int(total))
 
     if total >= GRADE_A_SCORE:
-        result["评级"] = "A"
+        grade = "A"
 
     elif total >= GRADE_B_SCORE:
-        result["评级"] = "B"
+        grade = "B"
 
     elif total >= GRADE_C_SCORE:
-        result["评级"] = "C"
+        grade = "C"
 
     else:
-        result["评级"] = "D"
+        grade = "未达标"
 
-    return result
+    explanations = [
+        f"日线趋势：{trend}/20",
+        f"量价表现：{volume}/15",
+        f"形态识别：{pattern}/30",
+        f"价格位置：{position}/15",
+        f"周线趋势：{weekly_points}/20",
+        f"综合评分：{total}/100"
+    ]
+
+    if total < MIN_SCORE:
+        explanations.append(
+            f"低于最低入选分数{MIN_SCORE}"
+        )
+
+    return {
+        "综合评分": total,
+        "趋势评分": trend,
+        "量价评分": volume,
+        "形态评分": pattern,
+        "位置评分": position,
+        "周线评分": weekly_points,
+        "评级": grade,
+        "评分说明": explanations
+    }
