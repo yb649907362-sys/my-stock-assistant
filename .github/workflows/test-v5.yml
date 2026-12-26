@@ -1,4 +1,4 @@
-name: V6.0 自动检测与全市场实测
+name: V6.1 自动检测与全市场实测
 
 concurrency:
   group: v61-live-scan-test
@@ -51,7 +51,7 @@ jobs:
           missing = required - actual
           if missing:
               raise RuntimeError(f"缺少 API 路由：{missing}")
-          print("V6.0 核心模块与 API 路由检查通过")
+          print("V6.1 核心模块与 API 路由检查通过")
           PY
 
       - name: 真实行情全市场扫描与耗时统计
