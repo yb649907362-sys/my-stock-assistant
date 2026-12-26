@@ -36,6 +36,9 @@ jobs:
           python -m py_compile android/main.py
           echo "Python 语法检查通过"
 
+      - name: 安卓客户端按钮与自动连接验收
+        run: python -m tests.android_client_smoke
+
       - name: 检查模块导入
         run: |
           python - <<'PY'
