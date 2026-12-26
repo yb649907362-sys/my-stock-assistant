@@ -95,7 +95,8 @@ jobs:
           curl -fsS -H "x-api-key: ci-test-secret" "http://127.0.0.1:8000/results?limit=5"
           echo
 
-      - name: 验证 Render 云端部署
+      - name: 验证 Render 云端部署（网络异常不阻断 APK 构建）
+        continue-on-error: true
         timeout-minutes: 3
         run: |
           set -e
