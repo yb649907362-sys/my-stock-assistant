@@ -1,5 +1,9 @@
 name: V6.0 自动检测与全市场实测
 
+concurrency:
+  group: v61-live-scan-test
+  cancel-in-progress: true
+
 on:
   workflow_dispatch:
   push:
