@@ -1,4 +1,5 @@
 [app]
+android.sdk_path = /home/runner/.buildozer/android/platform/android-sdk
 
 title = 智能选股助手 V5.0
 package.name = stockassistant
