@@ -43,11 +43,11 @@ def main():
             | (results["收盘价"] <= 0)
             | (results["收盘价"] > 50)
         ]
-        invalid_score = results[results["综合评分"] < 55]
+        invalid_score = results[results["综合评分"] < 72]
         if not invalid_price.empty or not invalid_score.empty:
             raise RuntimeError(
                 f"筛选规则校验失败：价格异常{len(invalid_price)}只，"
-                f"评分异常{len(invalid_score)}只"
+                f"综合评分低于72分{len(invalid_score)}只"
             )
 
     print(
