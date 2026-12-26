@@ -189,7 +189,7 @@ def technical_confirm(candidates, limit=5):
         key=lambda x: (x.get("综合评分", 0), x.get("形态评分", 0), x.get("周线评分", 0)),
         reverse=True,
     )
-    return selected[:limit]
+    return selected
 
 
 def run_hotlist_selection(limit=5):
