@@ -387,6 +387,30 @@ def get_results(limit: int = 100):
 # GET /stock/{code}
 # ============================================================
 
+@app.post("/auction/scan")
+def auction_scan(limit: int = 5):
+    """Select 3-5 candidates from live 09:15-09:25 auction data."""
+    try:
+        from scanner.intraday import run_auction_selection
+        return run_auction_selection(limit=limit)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail="集合竞价筛选失败：" + str(exc)[:240])
+
+
+@app.post("/hotlist/scan")
+def hotlist_scan(limit: int = 5):
+    """Select technically confirmed candidates from THS daily top-100."""
+    try:
+        from scanner.intraday import run_hotlist_selection
+        return run_hotlist_selection(limit=limit)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail="同花顺热榜精选失败：" + str(exc)[:240])
+
+
 @app.get("/stock/{code}")
 def get_stock_detail(code: str):
 
