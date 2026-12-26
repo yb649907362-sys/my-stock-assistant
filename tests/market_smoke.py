@@ -3,22 +3,20 @@
 import multiprocessing
 from concurrent.futures import ProcessPoolExecutor
 
-from scanner.market import get_stock_list, get_daily_data, login_baostock, logout_baostock
+from scanner.market import get_stock_list, get_daily_data
+import scanner_engine
 from scanner_engine import scan_one_stock, worker_init
 
 
 def worker_smoke(stock):
-    if not login_baostock():
-        raise RuntimeError("Baostock worker login failed")
-    try:
-        df = get_daily_data(stock[0])
-        if df is None or len(df) < 60:
-            raise RuntimeError(f"No usable daily bars for {stock[0]}")
-        # Exercise the same calculation path used by the full-market scanner.
-        result, error = scan_one_stock(stock)
-        return {"bars": len(df), "scan_return_valid": result is None or isinstance(result, dict), "error": error}
-    finally:
-        logout_baostock()
+    if not scanner_engine.WORKER_READY:
+        raise RuntimeError("Baostock worker initializer did not log in")
+    df = get_daily_data(stock[0])
+    if df is None or len(df) < 60:
+        raise RuntimeError(f"No usable daily bars for {stock[0]}")
+    # Exercise the same calculation path used by the full-market scanner.
+    result, error = scan_one_stock(stock)
+    return {"bars": len(df), "scan_return_valid": result is None or isinstance(result, dict), "error": error}
 
 
 def main():
