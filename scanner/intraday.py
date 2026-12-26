@@ -34,9 +34,9 @@ def _get_json(url, headers=None, timeout=12):
 def _main_board(code):
     code = str(code or "").strip()
     return (
-        (code.startswith("60") or code.startswith("68") is False and code.startswith("60"))
-        or code.startswith("00") or code.startswith("001")
-    ) and not code.startswith(("300", "301", "688", "689", "8", "4")
+        code.startswith(("60", "00"))
+        and not code.startswith(("300", "301", "688", "689", "8", "4"))
+    )
 
 
 def _number(value, default=0.0):
