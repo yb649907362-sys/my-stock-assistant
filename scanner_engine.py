@@ -59,7 +59,7 @@ from scanner.patterns import detect_patterns
 from scanner.scoring import calculate_score
 
 
-VERSION = "V6.1"
+VERSION = "V6.2"
 CHINA_TZ = ZoneInfo("Asia/Shanghai")
 WORKER_READY = False
 
@@ -74,7 +74,7 @@ def china_now():
 
 def log(message):
     print(
-        f"[V6.1][PID:{os.getpid()}] {message}",
+        f"[V6.2][PID:{os.getpid()}] {message}",
         flush=True
     )
 
@@ -611,7 +611,7 @@ def main():
     total = 0
 
     log("=" * 55)
-    log("智能选股助手 V6.1 启动")
+    log("阿斌优选 V6.2 启动")
     log(f"收盘价上限：{PRICE_LIMIT}元")
     log(f"最低评分：{MIN_SCORE}")
     log(f"工作进程：{MAX_WORKERS}")
@@ -839,7 +839,7 @@ def main():
         })
 
         log("=" * 55)
-        log("V6.1 全市场扫描完成")
+        log("V6.2 全市场扫描完成")
         log(f"扫描总数：{total}")
         log(f"完成数量：{completed}")
         log(f"入选数量：{len(df)}")
