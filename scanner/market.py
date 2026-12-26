@@ -7,6 +7,7 @@
 import os
 import time
 import signal
+import socket
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -28,6 +29,11 @@ CHINA_TZ = ZoneInfo("Asia/Shanghai")
 REQUEST_TIMEOUT_SECONDS = 20
 REQUEST_MAX_RETRIES = 1
 REQUEST_RETRY_DELAY = 1
+
+# Baostock uses blocking sockets for login and stock-list queries as well as
+# daily bars. Bound all newly-created sockets so a stalled provider cannot
+# leave the cloud scan thread hanging forever.
+socket.setdefaulttimeout(REQUEST_TIMEOUT_SECONDS)
 
 
 def china_now():
