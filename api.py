@@ -30,13 +30,13 @@ from scanner_engine import main as run_scanner
 # ============================================================
 
 APP_NAME = "阿斌优选"
-VERSION = "6.1"
+VERSION = "6.2"
 CHINA_TZ = ZoneInfo("Asia/Shanghai")
 
 app = FastAPI(
     title=APP_NAME,
     version=VERSION,
-    description="全市场股票扫描与选股结果接口",
+    description="阿斌优选 V6.2 全市场股票扫描与选股结果接口",
 )
 
 app.add_middleware(
