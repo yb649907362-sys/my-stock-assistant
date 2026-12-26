@@ -59,6 +59,17 @@ jobs:
           python -m tests.intraday_smoke
           echo "免费热榜模块离线测试通过"
 
+      - name: 免费同花顺热榜真实接口探测
+        continue-on-error: true
+        timeout-minutes: 1
+        run: |
+          python - <<'PY'
+          from scanner.intraday import fetch_ths_hotlist
+          rows = fetch_ths_hotlist("day")
+          print(f"THS_LIVE_PROBE_OK count={len(rows)} first={rows[0]}")
+          assert len(rows) == 100
+          PY
+
       - name: 真实行情全市场扫描与耗时统计
         timeout-minutes: 45
         run: |
