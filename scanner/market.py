@@ -1,3 +1,4 @@
+
 # =====================================================
 # 智能选股助手 V4.0
 # 行情获取模块
@@ -5,6 +6,7 @@
 
 import time
 from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import baostock as bs
 import pandas as pd
@@ -19,6 +21,13 @@ from config import (
     REQUEST_RETRY,
     RETRY_DELAY_SECONDS,
 )
+
+
+CHINA_TZ = ZoneInfo("Asia/Shanghai")
+
+
+def china_now():
+    return datetime.now(CHINA_TZ)
 
 
 # =====================================================
@@ -65,10 +74,7 @@ def is_excluded_stock(name):
     name = str(name).upper().strip()
 
     if EXCLUDE_ST:
-        if "ST" in name:
-            return True
-
-        if "*" in name:
+        if "ST" in name or "*" in name:
             return True
 
     if EXCLUDE_DELISTING:
@@ -110,21 +116,17 @@ def get_stock_list():
             name = row[1]
             status = row[5]
 
-            # 只保留沪深主板
             if not code.startswith(MARKET_PREFIXES):
                 continue
 
-            # 只保留正常上市股票
             if EXCLUDE_DELISTING and status != "1":
                 continue
 
-            # 排除风险股票
             if is_excluded_stock(name):
                 continue
 
             stocks.append((code, name))
 
-        # 去重
         stocks = list(dict.fromkeys(stocks))
 
         print("股票列表获取完成")
@@ -138,23 +140,23 @@ def get_stock_list():
         return []
 
     finally:
-
         logout_baostock()
 
 
 # =====================================================
 # 获取单只股票日线行情
 #
-# 注意：
-# 本函数要求调用它的进程已经完成 Baostock 登录。
+# 调用前必须确保当前进程已登录 Baostock
 # =====================================================
 
 def get_daily_data(code):
 
-    end_date = datetime.now().strftime("%Y-%m-%d")
+    now = china_now()
+
+    end_date = now.strftime("%Y-%m-%d")
 
     start_date = (
-        datetime.now() - timedelta(days=LOOKBACK_DAYS)
+        now - timedelta(days=LOOKBACK_DAYS)
     ).strftime("%Y-%m-%d")
 
     fields = (
@@ -163,7 +165,9 @@ def get_daily_data(code):
         "tradestatus,pctChg,isST"
     )
 
-    for attempt in range(REQUEST_RETRY + 1):
+    retries = max(0, int(REQUEST_RETRY))
+
+    for attempt in range(retries + 1):
 
         try:
 
@@ -184,7 +188,7 @@ def get_daily_data(code):
                     rs.error_msg
                 )
 
-                if attempt < REQUEST_RETRY:
+                if attempt < retries:
                     time.sleep(RETRY_DELAY_SECONDS)
                     continue
 
@@ -213,7 +217,7 @@ def get_daily_data(code):
                 str(e)
             )
 
-            if attempt < REQUEST_RETRY:
+            if attempt < retries:
                 time.sleep(RETRY_DELAY_SECONDS)
 
     return None
@@ -300,7 +304,7 @@ def clean_daily_data(df):
         & (df["low"] <= df["open"])
     ]
 
-    # 排除数据标记为ST的记录
+    # 排除ST数据
     if EXCLUDE_ST and "isST" in df.columns:
 
         df = df[
@@ -320,13 +324,12 @@ def clean_daily_data(df):
     if len(df) < MIN_DAILY_BARS:
         return None
 
-    # 检查最新行情日期
-    latest_date = df["date"].iloc[-1]
+    # 使用北京时间检查行情新鲜度
+    latest_date = df["date"].iloc[-1].date()
 
-    stale_days = (
-        pd.Timestamp.now().normalize()
-        - latest_date.normalize()
-    ).days
+    today = china_now().date()
+
+    stale_days = (today - latest_date).days
 
     if stale_days < 0 or stale_days > STALE_DAYS:
         return None
@@ -335,7 +338,7 @@ def clean_daily_data(df):
 
 
 # =====================================================
-# 行情数据日期检查
+# 获取最新交易日期
 # =====================================================
 
 def get_latest_trade_date(df):
@@ -343,4 +346,6 @@ def get_latest_trade_date(df):
     if df is None or df.empty:
         return None
 
-    return df["date"].iloc[-1].strftime("%Y-%m-%d")
+    return pd.Timestamp(
+        df["date"].iloc[-1]
+    ).strftime("%Y-%m-%d")
