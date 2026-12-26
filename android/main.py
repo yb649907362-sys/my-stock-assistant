@@ -263,7 +263,7 @@ class StockAssistantApp(App):
     def test_connection(self, instance):
         self.status_label.text = "正在自动检查免费行情服务……"
         self.run_background(
-            lambda: self.request_api("/health", timeout=20),
+            lambda: self.request_api("/health", timeout=60),
             self.connection_success
         )
 
