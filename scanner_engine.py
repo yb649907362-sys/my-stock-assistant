@@ -22,6 +22,7 @@ from config import (
     JSON_FILE,
     STATUS_FILE,
     CSV_ENCODING,
+    JSON_ENCODING,
     SAVE_EMPTY_RESULTS,
     USE_ATOMIC_SAVE,
     SAVE_SCAN_HISTORY,
@@ -63,27 +64,50 @@ def safe_float(value, digits=3):
     try:
         number = float(value)
 
-        if pd.isna(number):
+        if not pd.notna(number):
             return None
 
         return round(number, digits)
 
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
 
 
 def calculate_weekly(df):
     """
-    只使用已经结束的周K。
-    当前自然周的数据不参与周线均线计算，
-    避免未完成周K影响判断。
+    使用已经结束的周K计算周线指标。
+    当前自然周不参与周线评分。
     """
 
-    data = df.copy()
+    required = ["date", "open", "high", "low", "close", "volume"]
 
-    data["date"] = pd.to_datetime(data["date"])
+    if df is None or df.empty:
+        return pd.DataFrame()
 
-    data = data.sort_values("date")
+    if not all(column in df.columns for column in required):
+        return pd.DataFrame()
+
+    data = df[required].copy()
+
+    data["date"] = pd.to_datetime(
+        data["date"], errors="coerce"
+    )
+
+    for column in ["open", "high", "low", "close", "volume"]:
+        data[column] = pd.to_numeric(
+            data[column], errors="coerce"
+        )
+
+    data = data.dropna(
+        subset=["date", "close", "volume"]
+    )
+
+    data = data.sort_values("date").drop_duplicates(
+        subset=["date"], keep="last"
+    )
+
+    if data.empty:
+        return pd.DataFrame()
 
     weekly = (
         data.set_index("date")
@@ -93,7 +117,7 @@ def calculate_weekly(df):
             "high": "max",
             "low": "min",
             "close": "last",
-            "volume": "sum"
+            "volume": "sum",
         })
         .dropna(subset=["close"])
     )
@@ -121,7 +145,7 @@ def scan_one_stock(stock):
 
     try:
         if not WORKER_READY:
-            return None, code + "：行情登录失败"
+            return None, f"{code}：行情登录失败"
 
         df = get_daily_data(code)
 
@@ -135,9 +159,9 @@ def scan_one_stock(stock):
 
         latest = df.iloc[-1]
 
-        close = float(latest["close"])
+        close = safe_float(latest["close"], 4)
 
-        if close <= 0 or close > PRICE_LIMIT:
+        if close is None or close <= 0 or close > PRICE_LIMIT:
             return None, None
 
         weekly = calculate_weekly(df)
@@ -147,9 +171,7 @@ def scan_one_stock(stock):
 
         wlast = weekly.iloc[-1]
 
-        required_weekly = [
-            "MA5", "MA10", "MA20"
-        ]
+        required_weekly = ["MA5", "MA10", "MA20"]
 
         if any(
             pd.isna(wlast[column])
@@ -159,7 +181,12 @@ def scan_one_stock(stock):
 
         pattern = detect_patterns(df)
 
-        score = calculate_score(df, pattern)
+        # 日线与周线共同参与综合评分
+        score = calculate_score(
+            df,
+            pattern,
+            weekly
+        )
 
         total_score = int(score["综合评分"])
 
@@ -206,17 +233,21 @@ def scan_one_stock(stock):
             "量价评分": score["量价评分"],
             "形态评分": score["形态评分"],
             "位置评分": score["位置评分"],
+            "周线评分": score["周线评分"],
 
             "评级": grade,
+
+            "评分说明": "；".join(
+                score.get("评分说明", [])
+            ),
 
             "形态": "、".join(
                 pattern.get("形态说明", [])
             ),
 
             "形态详情": (
-                pattern if INCLUDE_SCAN_DETAILS
-                else {}
-            )
+                pattern if INCLUDE_SCAN_DETAILS else {}
+            ),
         }
 
         return result, None
@@ -238,6 +269,26 @@ def atomic_save_csv(df, path):
     os.replace(temp, path)
 
 
+def atomic_save_json(df, path):
+    path = str(path)
+    temp = path + ".tmp"
+
+    content = df.to_json(
+        orient="records",
+        force_ascii=False,
+        indent=2
+    )
+
+    with open(
+        temp,
+        "w",
+        encoding=JSON_ENCODING
+    ) as file:
+        file.write(content)
+
+    os.replace(temp, path)
+
+
 def save_results(results):
     RESULT_DIR.mkdir(parents=True, exist_ok=True)
     HISTORY_DIR.mkdir(parents=True, exist_ok=True)
@@ -248,8 +299,8 @@ def save_results(results):
         "周收盘价", "周MA5", "周MA10", "周MA20",
         "均线粘合度", "成交量比",
         "综合评分", "趋势评分", "量价评分",
-        "形态评分", "位置评分", "评级",
-        "形态", "形态详情"
+        "形态评分", "位置评分", "周线评分",
+        "评级", "评分说明", "形态", "形态详情",
     ]
 
     df = pd.DataFrame(results)
@@ -266,6 +317,7 @@ def save_results(results):
 
         if USE_ATOMIC_SAVE:
             atomic_save_csv(df, CSV_FILE)
+            atomic_save_json(df, JSON_FILE)
         else:
             df.to_csv(
                 CSV_FILE,
@@ -273,17 +325,18 @@ def save_results(results):
                 encoding=CSV_ENCODING
             )
 
-        json_path = str(JSON_FILE)
-        temp_json = json_path + ".tmp"
+            content = df.to_json(
+                orient="records",
+                force_ascii=False,
+                indent=2
+            )
 
-        df.to_json(
-            temp_json,
-            orient="records",
-            force_ascii=False,
-            indent=2
-        )
-
-        os.replace(temp_json, json_path)
+            with open(
+                JSON_FILE,
+                "w",
+                encoding=JSON_ENCODING
+            ) as file:
+                file.write(content)
 
     if SAVE_SCAN_HISTORY:
         timestamp = china_now().strftime(
@@ -308,7 +361,11 @@ def save_status(status):
 
     temp = str(STATUS_FILE) + ".tmp"
 
-    with open(temp, "w", encoding="utf-8") as file:
+    with open(
+        temp,
+        "w",
+        encoding=JSON_ENCODING
+    ) as file:
         json.dump(
             status,
             file,
@@ -326,6 +383,7 @@ def main():
     print("智能选股助手 V4.0 启动")
     print("收盘价上限：", PRICE_LIMIT)
     print("最低评分：", MIN_SCORE)
+    print("日线 + 周线双周期评分：已启用")
     print("工作进程：", MAX_WORKERS)
     print("启动时间：", china_now().isoformat())
     print("=" * 55)
@@ -333,7 +391,7 @@ def main():
     save_status({
         "status": "running",
         "version": "V4.0",
-        "started_at": china_now().isoformat()
+        "started_at": china_now().isoformat(),
     })
 
     try:
@@ -439,7 +497,7 @@ def main():
             "selected": len(df),
             "failed": failed,
             "elapsed_seconds": elapsed,
-            "updated_at": china_now().isoformat()
+            "updated_at": china_now().isoformat(),
         })
 
         print("=" * 55)
@@ -457,7 +515,7 @@ def main():
             "status": "failed",
             "version": "V4.0",
             "message": str(e),
-            "updated_at": china_now().isoformat()
+            "updated_at": china_now().isoformat(),
         })
 
         print("扫描程序发生错误：", str(e))
