@@ -89,6 +89,7 @@ def fetch_ths_hotlist(period="day"):
         seen.add(code)
         tag = row.get("tag") if isinstance(row.get("tag"), dict) else {}
         result.append({
+            "榜单原始条数": len(rows),
             "代码": code,
             "名称": str(row.get("name", "")),
             "热榜排名": int(_number(row.get("order"), 9999)),
@@ -98,8 +99,8 @@ def fetch_ths_hotlist(period="day"):
             "人气标签": str(tag.get("popularity_tag", "")),
         })
     result.sort(key=lambda x: x["热榜排名"])
-    if len(result) < 100:
-        raise RuntimeError(f"同花顺热榜去重后仅剩 {len(result)} 条，未达到完整前100条，拒绝冒充前100")
+    if len(result) < 50:
+        raise RuntimeError(f"同花顺前100中可识别的沪深主板股票仅 {len(result)} 只，数据不足，停止精选")
     return result[:100]
 
 
@@ -162,17 +163,17 @@ def run_hotlist_selection(limit=5):
             "当日涨跌幅": hot.get("当日涨跌幅"),
             "概念": hot.get("概念", ""),
             "热榜加权分": round(hot_bonus, 2),
-            "精选依据": "同花顺热榜前100 + V6.1日线/周线形态确认",
+            "精选依据": "同花顺热榜前100 + V6.2日线/周线形态确认",
         })
         out.append(item)
     out.sort(key=lambda x: (x["综合评分"] + x["热榜加权分"], x["形态评分"]), reverse=True)
     return {
         "source": "同花顺公开热榜（日榜）",
-        "source_count": len(raw),
+        "source_count": raw[0].get("榜单原始条数", len(raw)),
         "mainboard_count": len(universe),
         "selected_count": min(limit, len(out)),
         "results": out[:limit],
-        "message": "只保留通过V6.1技术形态门槛的热榜股票，不为凑数降低条件",
+        "message": "先取同花顺完整前100，再仅保留沪深主板并通过V6.2技术形态门槛的股票；不为凑数降低条件",
     }
 
 
