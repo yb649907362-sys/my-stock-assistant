@@ -23,6 +23,11 @@ from config import (
     MIN_DAILY_BARS,
     MIN_WEEKLY_BARS,
     MIN_SCORE,
+    MIN_PATTERN_SCORE,
+    MIN_CORE_PATTERNS,
+    MIN_CONFIRM_SIGNALS,
+    MIN_WEEKLY_SCORE,
+    MAX_RESULTS,
     MAX_WORKERS,
     MAX_PENDING,
     PROGRESS_INTERVAL,
@@ -54,7 +59,7 @@ from scanner.patterns import detect_patterns
 from scanner.scoring import calculate_score
 
 
-VERSION = "V6.0"
+VERSION = "V6.1"
 CHINA_TZ = ZoneInfo("Asia/Shanghai")
 WORKER_READY = False
 
@@ -69,7 +74,7 @@ def china_now():
 
 def log(message):
     print(
-        f"[V6.0][PID:{os.getpid()}] {message}",
+        f"[V6.1][PID:{os.getpid()}] {message}",
         flush=True
     )
 
@@ -315,11 +320,29 @@ def scan_one_stock(stock):
             weekly
         )
 
-        total_score = safe_int(
-            score.get("综合评分", 0)
-        )
+        total_score = safe_int(score.get("综合评分", 0))
+        pattern_score = safe_int(pattern.get("形态评分", 0))
+        core_patterns = safe_int(pattern.get("核心形态数量", 0))
+        confirm_signals = safe_int(pattern.get("确认信号数量", 0))
+        weekly_score = safe_int(score.get("周线评分", 0))
 
-        if total_score < MIN_SCORE:
+        # Strict quality gate: a high numeric score alone is insufficient.
+        # Require a real chart setup plus multi-timeframe confirmation.
+        if (
+            total_score < MIN_SCORE
+            or pattern_score < MIN_PATTERN_SCORE
+            or core_patterns < MIN_CORE_PATTERNS
+            or confirm_signals < MIN_CONFIRM_SIGNALS
+            or weekly_score < MIN_WEEKLY_SCORE
+        ):
+            return None, None
+
+        # Reject materially extended prices to reduce late breakout chasing.
+        ma20_value = safe_float(latest.get("MA20"), 4)
+        if ma20_value is None or ma20_value <= 0:
+            return None, None
+        extension_pct = (close / ma20_value - 1) * 100
+        if extension_pct > 15:
             return None, None
 
         if total_score >= GRADE_A_SCORE:
@@ -389,6 +412,8 @@ def scan_one_stock(stock):
             "趋势评分": score.get("趋势评分", 0),
             "量价评分": score.get("量价评分", 0),
             "形态评分": score.get("形态评分", 0),
+            "核心形态数量": core_patterns,
+            "确认信号数量": confirm_signals,
             "位置评分": score.get("位置评分", 0),
             "周线评分": score.get("周线评分", 0),
 
@@ -438,6 +463,8 @@ RESULT_COLUMNS = [
     "趋势评分",
     "量价评分",
     "形态评分",
+    "核心形态数量",
+    "确认信号数量",
     "位置评分",
     "周线评分",
     "评级",
@@ -503,15 +530,13 @@ def save_results(results):
 
     else:
         df = df.sort_values(
-            by=[
-                "综合评分",
-                "成交量比",
-            ],
-            ascending=[
-                False,
-                False,
-            ]
+            by=["综合评分", "形态评分", "周线评分", "成交量比"],
+            ascending=[False, False, False, False],
         ).reset_index(drop=True)
+
+        # The user-facing shortlist is deliberately capped at ten names.
+        # Do not pad the list: fewer than three is preferable to weak setups.
+        df = df.head(MAX_RESULTS).reset_index(drop=True)
 
     if SAVE_EMPTY_RESULTS or not df.empty:
 
@@ -586,7 +611,7 @@ def main():
     total = 0
 
     log("=" * 55)
-    log("智能选股助手 V6.0 启动")
+    log("智能选股助手 V6.1 启动")
     log(f"收盘价上限：{PRICE_LIMIT}元")
     log(f"最低评分：{MIN_SCORE}")
     log(f"工作进程：{MAX_WORKERS}")
@@ -814,7 +839,7 @@ def main():
         })
 
         log("=" * 55)
-        log("V6.0 全市场扫描完成")
+        log("V6.1 全市场扫描完成")
         log(f"扫描总数：{total}")
         log(f"完成数量：{completed}")
         log(f"入选数量：{len(df)}")
