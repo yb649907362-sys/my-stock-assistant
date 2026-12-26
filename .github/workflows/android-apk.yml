@@ -1,6 +1,10 @@
 
 name: Build Android APK
 
+concurrency:
+  group: v62-android-apk-build
+  cancel-in-progress: true
+
 on:
   workflow_dispatch:
   push:
