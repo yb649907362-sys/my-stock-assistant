@@ -60,6 +60,51 @@ jobs:
             libltdl-dev \
             gettext
 
+      - name: Regenerate and validate Android launcher icon
+        run: |
+          set -e
+          test -s android/assets/app_icon.svg
+          rsvg-convert --format=png --width=512 --height=512 \
+            --output=android/assets/app_icon.png android/assets/app_icon.svg
+          python - <<'PY'
+          from pathlib import Path
+          import struct
+          import zlib
+
+          path = Path("android/assets/app_icon.png")
+          data = path.read_bytes()
+          if data[:8] != b"\\x89PNG\\r\\n\\x1a\\n":
+              raise SystemExit("Launcher icon is not a PNG")
+          offset = 8
+          seen_ihdr = False
+          seen_iend = False
+          while offset < len(data):
+              if offset + 12 > len(data):
+                  raise SystemExit("Truncated PNG chunk")
+              length = struct.unpack(">I", data[offset:offset + 4])[0]
+              chunk_type = data[offset + 4:offset + 8]
+              end = offset + 12 + length
+              if end > len(data):
+                  raise SystemExit("Truncated PNG payload")
+              expected = struct.unpack(">I", data[offset + 8 + length:end])[0]
+              actual = zlib.crc32(data[offset + 4:offset + 8 + length]) & 0xffffffff
+              if actual != expected:
+                  raise SystemExit(f"PNG CRC mismatch in {chunk_type!r}")
+              if chunk_type == b"IHDR":
+                  width, height = struct.unpack(">II", data[offset + 8:offset + 16])
+                  if (width, height) != (512, 512):
+                      raise SystemExit(f"Unexpected icon size: {width}x{height}")
+                  seen_ihdr = True
+              if chunk_type == b"IEND":
+                  seen_iend = True
+                  break
+              offset = end
+          if not (seen_ihdr and seen_iend):
+              raise SystemExit("PNG is missing required chunks")
+          print(f"ANDROID_ICON_PNG_VALID size=512x512 bytes={len(data)}")
+          PY
+          file android/assets/app_icon.png
+
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
 
