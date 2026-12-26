@@ -250,7 +250,7 @@ class StockAssistantApp(App):
         self.status_label.text = "正在连接云端……"
 
         self.run_background(
-            lambda: self.request_api("/health"),
+            lambda: self.request_api("/auth-check"),
             self.connection_success
         )
 
