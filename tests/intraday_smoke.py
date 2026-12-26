@@ -6,9 +6,15 @@ def main():
     assert intraday._main_board("600000")
     assert intraday._main_board("000001")
     assert intraday._main_board("001979")
+    assert intraday.normalize_baostock_code("600000") == "sh.600000"
+    assert intraday.normalize_baostock_code("000001") == "sz.000001"
+    assert intraday.normalize_baostock_code("sh600000") == "sh.600000"
+    assert intraday.normalize_baostock_code("000001.SZ") == "sz.000001"
     assert not intraday._main_board("300750")
     assert not intraday._main_board("688001")
     assert not intraday._main_board("830001")
+    assert not intraday.normalize_baostock_code("300750")
+    assert not intraday.normalize_baostock_code("688001")
 
     original = intraday._get_json
     try:
@@ -29,7 +35,7 @@ def main():
 
     assert not hasattr(intraday, "fetch_auction")
     assert not hasattr(intraday, "run_auction_selection")
-    print("FREE_HOTLIST_OFFLINE_TEST_PASS board_filter=ok ths_top100_parser=ok no_xtick_dependency=ok")
+    print("FREE_HOTLIST_OFFLINE_TEST_PASS board_filter=ok symbol_normalization=ok ths_top100_parser=ok no_xtick_dependency=ok")
 
 
 if __name__ == "__main__":
