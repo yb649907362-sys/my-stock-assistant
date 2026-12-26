@@ -59,7 +59,6 @@ module("kivy.uix", package=True)
 window_mod = module("kivy.core.window")
 window_mod.Window = types.SimpleNamespace(clearcolor=None)
 text_mod = module("kivy.core.text")
-labelbase_mod = module("kivy.core.text")
 class LabelBase:
     @staticmethod
     def register(**kwargs):
