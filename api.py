@@ -12,7 +12,7 @@ from pathlib import Path
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from fastapi import FastAPI, HTTPException, Header
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
@@ -32,8 +32,6 @@ from scanner_engine import main as run_scanner
 APP_NAME = "智能选股助手 V5.0"
 VERSION = "5.0"
 CHINA_TZ = ZoneInfo("Asia/Shanghai")
-
-API_KEY = os.environ.get("SCAN_API_KEY", "").strip()
 
 app = FastAPI(
     title=APP_NAME,
@@ -106,38 +104,6 @@ def write_status(data):
         temp,
         STATUS_FILE
     )
-
-
-# ============================================================
-# API 身份验证
-# 配置 SCAN_API_KEY 后启用
-# ============================================================
-
-def check_api_key(x_api_key=None):
-
-    # Fail closed: never expose scan endpoints when the secret is missing.
-    if not API_KEY:
-        raise HTTPException(
-            status_code=503,
-            detail="服务器未配置 SCAN_API_KEY，请先在 Render 环境变量中配置密钥"
-        )
-
-    if not x_api_key:
-        raise HTTPException(
-            status_code=401,
-            detail="缺少 API 密钥"
-        )
-
-    import secrets
-
-    if not secrets.compare_digest(
-        x_api_key,
-        API_KEY
-    ):
-        raise HTTPException(
-            status_code=403,
-            detail="API 密钥错误"
-        )
 
 
 # ============================================================
@@ -218,21 +184,16 @@ def health():
     return {
         "status": "ok",
         "version": VERSION,
-        "api_key_configured": bool(API_KEY),
-        "time": now_text(),
+            "time": now_text(),
     }
 
 
 @app.get("/auth-check")
-def auth_check(
-    x_api_key: str | None = Header(default=None)
-):
-
-    check_api_key(x_api_key)
-
+def auth_check():
     return {
         "status": "ok",
-        "authenticated": True,
+        "authenticated": False,
+        "message": "无需 API 密钥",
         "version": VERSION,
         "time": now_text(),
     }
@@ -244,13 +205,9 @@ def auth_check(
 # ============================================================
 
 @app.post("/scan")
-def start_scan(
-    x_api_key: str | None = Header(default=None)
-):
+def start_scan():
 
     global scan_thread
-
-    check_api_key(x_api_key)
 
     if not scan_lock.acquire(
         blocking=False
@@ -308,11 +265,7 @@ def start_scan(
 # ============================================================
 
 @app.get("/status")
-def get_status(
-    x_api_key: str | None = Header(default=None)
-):
-
-    check_api_key(x_api_key)
+def get_status():
 
     status = read_json(
         STATUS_FILE,
@@ -340,12 +293,7 @@ def get_status(
 # ============================================================
 
 @app.get("/results")
-def get_results(
-    limit: int = 100,
-    x_api_key: str | None = Header(default=None)
-):
-
-    check_api_key(x_api_key)
+def get_results(limit: int = 100):
 
     limit = max(
         1,
@@ -418,12 +366,7 @@ def get_results(
 # ============================================================
 
 @app.get("/stock/{code}")
-def get_stock_detail(
-    code: str,
-    x_api_key: str | None = Header(default=None)
-):
-
-    check_api_key(x_api_key)
+def get_stock_detail(code: str):
 
     if not JSON_FILE.exists():
 
