@@ -242,9 +242,12 @@ def run_auction_selection(limit=5):
     for stock in technical:
         item = dict(stock)
         item.update(auc_map.get(stock["代码"], {}))
-        item["精选依据"] = "9:15—9:25集合竞价强度 + V6.1日线/周线形态确认"
+        item["竞价综合分"] = round(
+            item.get("综合评分", 0) * 0.7 + item.get("竞价评分", 0) * 0.3, 2
+        )
+        item["精选依据"] = "竞价强度30% + V6.1日线/周线形态70%"
         out.append(item)
-    out.sort(key=lambda x: (x.get("综合评分", 0), x.get("竞价评分", 0)), reverse=True)
+    out.sort(key=lambda x: (x.get("竞价综合分", 0), x.get("综合评分", 0)), reverse=True)
     return {
         "source": "XTick实时集合竞价",
         "source_count": len(raw),
