@@ -1,7 +1,8 @@
 [app]
 android.sdk_path = /home/runner/.buildozer/android/platform/android-sdk
 
-title = 智能选股助手 V6.1
+title = 阿斌优选
+icon.filename = assets/app_icon.png
 package.name = stockassistant
 package.domain = org.stockassistant
 
