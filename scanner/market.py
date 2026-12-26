@@ -27,13 +27,14 @@ CHINA_TZ = ZoneInfo("Asia/Shanghai")
 
 # 行情请求优化参数
 REQUEST_TIMEOUT_SECONDS = 20
+SOCKET_TIMEOUT_SECONDS = 180
 REQUEST_MAX_RETRIES = 1
 REQUEST_RETRY_DELAY = 1
+MIN_MAINBOARD_STOCK_COUNT = 2500
 
-# Baostock uses blocking sockets for login and stock-list queries as well as
-# daily bars. Bound all newly-created sockets so a stalled provider cannot
-# leave the cloud scan thread hanging forever.
-socket.setdefaulttimeout(REQUEST_TIMEOUT_SECONDS)
+# The Baostock stock-universe response is large and can take around two
+# minutes. Daily-bar requests are separately bounded by SIGALRM below.
+socket.setdefaulttimeout(SOCKET_TIMEOUT_SECONDS)
 
 
 def china_now():
@@ -164,10 +165,13 @@ def get_stock_list():
 
             stocks = list(dict.fromkeys(stocks))
 
-            if not stocks:
-                raise RuntimeError("行情接口返回的沪深主板股票列表为空")
+            if len(stocks) < MIN_MAINBOARD_STOCK_COUNT:
+                raise RuntimeError(
+                    f"沪深主板股票列表不完整：仅收到{len(stocks)}只，"
+                    f"至少需要{MIN_MAINBOARD_STOCK_COUNT}只；拒绝开始扫描"
+                )
 
-            log(f"股票列表获取完成：{len(stocks)}只")
+            log(f"股票列表完整性检查通过：{len(stocks)}只")
             return stocks
 
         except Exception as exc:
