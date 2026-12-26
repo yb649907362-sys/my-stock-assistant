@@ -1,8 +1,9 @@
-
-name: V3.2 Stock Scanner
+name: V4.0 Stock Scanner
 
 on:
   workflow_dispatch:
+  schedule:
+    - cron: '30 7 * * 1-5'
 
 permissions:
   contents: write
@@ -10,7 +11,7 @@ permissions:
 jobs:
   scan:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
 
     steps:
       - name: Checkout repository
@@ -20,62 +21,30 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-          cache: 'pip'
 
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Run V3.2 scanner
+      - name: Run V4.0 scanner
         run: |
-          echo "开始 V3.2 全市场扫描"
-          python -u main.py
+          python scanner_engine.py
 
-      - name: Prepare latest results
-        if: always()
-        run: |
-          mkdir -p results
-
-          if [ -f "选股结果_V3.csv" ]; then
-            cp "选股结果_V3.csv" results/latest.csv
-            cp "选股结果_V3.csv" results/选股结果_V3.csv
-          fi
-
-          if [ -f "选股结果_V3.json" ]; then
-            cp "选股结果_V3.json" results/latest.json
-            cp "选股结果_V3.json" results/选股结果_V3.json
-          fi
-
-          echo "本次结果文件："
-          ls -lh results/
-
-      - name: Upload scan artifacts
+      - name: Upload scan results
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: stock-selection-results
-          path: results/*
+          name: V4.0-Stock-Results
+          path: |
+            results/
           if-no-files-found: warn
-          retention-days: 30
 
-      - name: Publish latest results
+      - name: Commit scan results
         if: success()
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
-          if [ -f "results/latest.csv" ]; then
-            git add results/latest.csv
-          fi
-
-          if [ -f "results/latest.json" ]; then
-            git add results/latest.json
-          fi
-
-          if git diff --cached --quiet; then
-            echo "没有新的结果文件需要提交"
-          else
-            git commit -m "Update latest stock selection results"
-            git push
-          fi
+          git add results/
+          git diff --cached --quiet || git commit -m "Update V4.0 scan results"
+          git push
