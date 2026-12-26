@@ -9,10 +9,9 @@ def fake_scan():
 
 
 def main():
-    api.API_KEY = "ci-test-secret"
     api.run_scanner = fake_scan
 
-    response = api.start_scan("ci-test-secret")
+    response = api.start_scan()
     if response.get("status") != "running":
         raise RuntimeError(f"Unexpected /scan response: {response}")
 
