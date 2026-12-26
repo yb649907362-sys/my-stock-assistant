@@ -5,7 +5,7 @@
 
 from pathlib import Path
 
-APP_NAME = "智能选股助手"
+APP_NAME = "阿斌优选"
 VERSION = "V6.1"
 
 MARKET_PREFIXES = ("sh.60", "sz.00")
