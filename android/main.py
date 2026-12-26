@@ -98,9 +98,10 @@ class StockAssistantApp(App):
         content.add_widget(self.make_label(
             "二、全市场扫描", 17, WHITE, 32
         ))
-        content.add_widget(self.make_button(
+        self.scan_button = self.make_button(
             "开始全市场扫描", self.start_scan
-        ))
+        )
+        content.add_widget(self.scan_button)
         content.add_widget(self.make_button(
             "查询扫描进度", self.refresh_status
         ))
@@ -209,6 +210,7 @@ class StockAssistantApp(App):
 
     def hotlist_success(self, payload):
         self.hotlist_label.text = self.format_shortlist(payload, "同花顺热榜精选")
+        self.hotlist_label.height = dp(max(220, len(self.hotlist_label.text.splitlines()) * 24))
 
     def get_server(self):
         url = self.url_input.text.strip().rstrip("/")
@@ -298,6 +300,7 @@ class StockAssistantApp(App):
 
     def start_scan(self, instance):
         self.scan_button.disabled = True
+        self.save_connection_settings()
         self.status_label.text = "正在提交全市场扫描任务……"
 
         self.run_background(
