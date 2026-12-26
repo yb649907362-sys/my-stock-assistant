@@ -14,10 +14,8 @@ from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.scrollview import ScrollView
 from kivy.uix.label import Label
 from kivy.uix.button import Button
-from kivy.uix.textinput import TextInput
-from kivy.storage.jsonstore import JsonStore
 
-from server_config import SERVER_URL
+from server_config import SERVER_URL, APP_VERSION, REQUEST_TIMEOUT
 
 
 # Register a bundled Chinese font before creating any widgets.
@@ -42,8 +40,6 @@ class StockAssistantApp(App):
     def build(self):
         self.title = "阿斌优选"
         Window.clearcolor = BG
-        self.settings_store = JsonStore(os.path.join(self.user_data_dir, "settings.json"))
-        saved = self.settings_store.get("connection") if self.settings_store.exists("connection") else {}
 
         root = BoxLayout(
             orientation="vertical",
@@ -60,40 +56,17 @@ class StockAssistantApp(App):
         content.bind(minimum_height=content.setter("height"))
 
         content.add_widget(self.make_label(
-            "阿斌优选 V6.1", 24, WHITE, 42
+            "阿斌优选 V6.2", 24, WHITE, 42
         ))
         content.add_widget(self.make_label(
             "沪深主板 · 日线+周线 · 收盘价≤50元",
             12, MUTED, 30
         ))
 
-        content.add_widget(self.make_label(
-            "一、云端连接设置", 17, WHITE, 32
-        ))
-
-        self.url_input = TextInput(
-            text=saved.get("server_url", SERVER_URL),
-            hint_text="云端服务器地址",
-            multiline=False,
-            size_hint_y=None,
-            height=dp(48),
-            font_size=sp(13),
-            padding=[dp(10), dp(12)]
-        )
-        content.add_widget(self.url_input)
-
-        self.status_label = self.make_label(
-            "连接状态：尚未连接", 13, GREEN, 36
-        )
+        content.add_widget(self.make_label("服务状态", 17, WHITE, 30))
+        self.status_label = self.make_label("正在自动连接免费行情服务……", 13, MUTED, 42)
         content.add_widget(self.status_label)
-
-        content.add_widget(self.make_button(
-            "测试云端连接", self.test_connection
-        ))
-
-        content.add_widget(self.make_label(
-            "无需密钥，连接成功后可直接扫描。", 11, MUTED, 34
-        ))
+        content.add_widget(self.make_button("重新检查服务", self.test_connection))
 
         content.add_widget(self.make_label(
             "二、全市场扫描", 17, WHITE, 32
@@ -135,9 +108,10 @@ class StockAssistantApp(App):
             "从同花顺日榜前100中筛选，再通过V6.1趋势、形态、量价和周线条件精选。",
             11, MUTED, 44
         ))
-        content.add_widget(self.make_button(
+        self.hotlist_button = self.make_button(
             "筛选同花顺热榜 3—5 只", self.run_hotlist_selection
-        ))
+        )
+        content.add_widget(self.hotlist_button)
         self.hotlist_label = self.make_label(
             "等待同花顺热榜数据", 13, WHITE, 220
         )
@@ -147,7 +121,7 @@ class StockAssistantApp(App):
 
         scroll.add_widget(content)
         root.add_widget(scroll)
-
+        Clock.schedule_once(lambda dt: self.test_connection(None), 0.5)
         return root
 
     def make_label(self, text, size, color, height):
@@ -179,11 +153,18 @@ class StockAssistantApp(App):
         return button
 
     def run_hotlist_selection(self, instance):
-        self.hotlist_label.text = "正在获取同花顺当天热榜前100，并进行技术形态复筛……"
+        self.hotlist_button.disabled = True
+        self.hotlist_label.text = "正在获取同花顺热榜并复筛，请稍候……"
         self.run_background(
-            lambda: self.request_api("/hotlist/scan?limit=5", "POST"),
-            self.hotlist_success
+            lambda: self.request_api("/hotlist/scan?limit=5", "POST", timeout=REQUEST_TIMEOUT),
+            self.hotlist_success,
+            self.hotlist_error
         )
+
+    def hotlist_error(self, message):
+        self.hotlist_button.disabled = False
+        self.hotlist_label.text = "同花顺精选失败：\\n" + str(message)[:900]
+        self.show_error(message)
 
     def format_shortlist(self, payload, source_label):
         stocks = payload.get("results", []) if isinstance(payload, dict) else []
@@ -209,16 +190,14 @@ class StockAssistantApp(App):
         return "\n".join(lines)
 
     def hotlist_success(self, payload):
+        self.hotlist_button.disabled = False
         self.hotlist_label.text = self.format_shortlist(payload, "同花顺热榜精选")
         self.hotlist_label.height = dp(max(220, len(self.hotlist_label.text.splitlines()) * 24))
 
     def get_server(self):
-        url = self.url_input.text.strip().rstrip("/")
-        if not url.startswith("https://"):
-            raise ValueError("服务器地址必须以 https:// 开头")
-        return url
+        return SERVER_URL.rstrip("/")
 
-    def request_api(self, path, method="GET", data=None):
+    def request_api(self, path, method="GET", data=None, timeout=None):
         server = self.get_server()
         url = server + path
 
@@ -238,13 +217,13 @@ class StockAssistantApp(App):
             method=method
         )
 
-        with urllib.request.urlopen(request, timeout=180) as response:
+        with urllib.request.urlopen(request, timeout=timeout or REQUEST_TIMEOUT) as response:
             raw = response.read().decode("utf-8")
             if not raw:
                 return {}
             return json.loads(raw)
 
-    def run_background(self, callback, success):
+    def run_background(self, callback, success, failure=None):
         def worker():
             try:
                 result = callback()
@@ -257,14 +236,14 @@ class StockAssistantApp(App):
                     "utf-8", errors="replace"
                 )
                 Clock.schedule_once(
-                    lambda dt, code=code, message=message: self.show_error(
+                    lambda dt, code=code, message=message: (failure or self.show_error)(
                         f"服务器错误 {code}：{message}"
                     ), 0
                 )
             except Exception as error:
                 message = str(error)
                 Clock.schedule_once(
-                    lambda dt: self.show_error(message), 0
+                    lambda dt, message=message: (failure or self.show_error)(message), 0
                 )
 
         threading.Thread(
@@ -277,30 +256,23 @@ class StockAssistantApp(App):
         if hasattr(self, "scan_button"):
             self.scan_button.disabled = False
 
-    def save_connection_settings(self):
-        self.settings_store.put(
-            "connection",
-            server_url=self.url_input.text.strip().rstrip("/"),
-        )
-
     def test_connection(self, instance):
-        self.save_connection_settings()
-        self.status_label.text = "正在连接云端……"
-
+        self.status_label.text = "正在自动检查免费行情服务……"
         self.run_background(
-            lambda: self.request_api("/auth-check"),
+            lambda: self.request_api("/health", timeout=20),
             self.connection_success
         )
 
     def connection_success(self, result):
-        self.status_label.text = (
-            "云端连接成功：" +
-            json.dumps(result, ensure_ascii=False)[:180]
-        )
+        if not isinstance(result, dict) or result.get("status") != "ok":
+            self.show_error("服务健康检查未通过：" + json.dumps(result, ensure_ascii=False)[:250])
+            return
+        self.status_label.color = GREEN
+        self.status_label.text = "服务已连接，无需密钥 · 服务版本 " + str(result.get("version", "?"))
+        self.refresh_status(None)
 
     def start_scan(self, instance):
         self.scan_button.disabled = True
-        self.save_connection_settings()
         self.status_label.text = "正在提交全市场扫描任务……"
 
         self.run_background(
@@ -356,7 +328,6 @@ class StockAssistantApp(App):
             self.scan_button.disabled = False
 
     def get_results(self, instance):
-        self.save_connection_settings()
         self.result_label.text = "正在获取最新选股名单……"
 
         self.run_background(
