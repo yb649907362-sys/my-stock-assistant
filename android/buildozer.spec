@@ -9,7 +9,7 @@ package.domain = org.stockassistant
 source.dir = .
 source.include_exts = py,png,jpg,jpeg,kv,atlas,json,csv,otf,ttf
 
-version = 6.1.0
+version = 6.2.0
 
 requirements = python3,kivy,certifi
 
