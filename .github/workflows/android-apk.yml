@@ -3,6 +3,9 @@ name: Build Android APK
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
 
 permissions:
   contents: read
@@ -34,6 +37,14 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+
+      - name: Download Chinese font
+        run: |
+          set -e
+          mkdir -p android/assets/fonts
+          curl --fail --location --retry 3 --retry-delay 2 "https://raw.githubusercontent.com/notofonts/noto-cjk/main/Sans/OTF/SimplifiedChinese/NotoSansCJKsc-Regular.otf" -o android/assets/fonts/NotoSansCJKsc-Regular.otf
+          test -s android/assets/fonts/NotoSansCJKsc-Regular.otf
+          file android/assets/fonts/NotoSansCJKsc-Regular.otf
 
       - name: Install system dependencies
         run: |
