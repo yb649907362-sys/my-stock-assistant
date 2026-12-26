@@ -29,8 +29,8 @@ from scanner_engine import main as run_scanner
 # 基础配置
 # ============================================================
 
-APP_NAME = "智能选股助手 V5.0"
-VERSION = "5.0"
+APP_NAME = "智能选股助手 V6.0"
+VERSION = "6.0"
 CHINA_TZ = ZoneInfo("Asia/Shanghai")
 
 app = FastAPI(
@@ -193,7 +193,7 @@ def auth_check():
     return {
         "status": "ok",
         "authenticated": False,
-        "message": "无需 API 密钥",
+        "message": "免密连接可用",
         "version": VERSION,
         "time": now_text(),
     }
