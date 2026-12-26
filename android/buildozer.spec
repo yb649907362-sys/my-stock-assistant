@@ -1,14 +1,14 @@
 [app]
 android.sdk_path = /home/runner/.buildozer/android/platform/android-sdk
 
-title = 智能选股助手 V6.0
+title = 智能选股助手 V6.1
 package.name = stockassistant
 package.domain = org.stockassistant
 
 source.dir = .
 source.include_exts = py,png,jpg,jpeg,kv,atlas,json,csv,otf,ttf
 
-version = 6.0.0
+version = 6.1.0
 
 requirements = python3,kivy,certifi
 
