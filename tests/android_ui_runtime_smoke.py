@@ -37,12 +37,14 @@ class FakeClock:
     def schedule_interval(callback, interval):
         return Event()
 
-def module(name):
+def module(name, package=False):
     item = types.ModuleType(name)
+    if package:
+        item.__path__ = []
     sys.modules[name] = item
     return item
 
-kivy = module("kivy")
+kivy = module("kivy", package=True)
 app_mod = module("kivy.app")
 class App:
     pass
@@ -52,7 +54,8 @@ clock_mod.Clock = FakeClock
 metrics_mod = module("kivy.metrics")
 metrics_mod.dp = lambda x: x
 metrics_mod.sp = lambda x: x
-core = module("kivy.core")
+core = module("kivy.core", package=True)
+module("kivy.uix", package=True)
 window_mod = module("kivy.core.window")
 window_mod.Window = types.SimpleNamespace(clearcolor=None)
 text_mod = module("kivy.core.text")
