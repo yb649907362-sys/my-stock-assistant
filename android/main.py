@@ -40,7 +40,7 @@ MUTED = (0.60, 0.67, 0.77, 1)
 class StockAssistantApp(App):
 
     def build(self):
-        self.title = "智能选股助手 V5.0"
+        self.title = "智能选股助手 V6.0"
         Window.clearcolor = BG
         self.settings_store = JsonStore(os.path.join(self.user_data_dir, "settings.json"))
         saved = self.settings_store.get("connection") if self.settings_store.exists("connection") else {}
@@ -222,6 +222,8 @@ class StockAssistantApp(App):
 
     def show_error(self, message):
         self.status_label.text = "请求失败：" + message[:300]
+        if hasattr(self, "scan_button"):
+            self.scan_button.disabled = False
 
     def save_connection_settings(self):
         self.settings_store.put(
@@ -245,6 +247,7 @@ class StockAssistantApp(App):
         )
 
     def start_scan(self, instance):
+        self.scan_button.disabled = True
         self.status_label.text = "正在提交全市场扫描任务……"
 
         self.run_background(
@@ -290,12 +293,14 @@ class StockAssistantApp(App):
                 self.poll_event.cancel()
                 self.poll_event = None
             self.status_label.text = "扫描完成，正在自动获取最新名单……"
+            self.scan_button.disabled = False
             self.get_results(None)
         elif state in ("failed", "error"):
             if getattr(self, "poll_event", None):
                 self.poll_event.cancel()
                 self.poll_event = None
             self.status_label.text = "扫描失败，请查看扫描进度中的错误信息。"
+            self.scan_button.disabled = False
 
     def get_results(self, instance):
         self.save_connection_settings()
