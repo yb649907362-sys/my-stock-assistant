@@ -97,6 +97,7 @@ jobs:
           echo
 
       - name: 验证 Render 云端部署
+        if: github.event_name == 'workflow_dispatch'
         timeout-minutes: 3
         run: |
           set -e
