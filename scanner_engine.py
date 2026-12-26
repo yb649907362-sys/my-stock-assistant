@@ -7,6 +7,7 @@
 import os
 import json
 import time
+import multiprocessing
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 from concurrent.futures import (
@@ -636,9 +637,13 @@ def main():
 
         stock_iter = iter(stocks)
 
+        # The API starts scans from a background thread. Use spawn instead of
+        # forking a multithreaded web server process (which can inherit locked
+        # sockets/locks and hang unpredictably).
         with ProcessPoolExecutor(
             max_workers=max_workers,
             initializer=worker_init,
+            mp_context=multiprocessing.get_context("spawn"),
         ) as executor:
 
             pending = {}
