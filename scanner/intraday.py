@@ -76,8 +76,8 @@ def fetch_ths_hotlist(period="day"):
         raise RuntimeError("同花顺热榜接口返回异常：" + str(payload.get("status_msg", "未知错误"))[:160])
     data = payload.get("data") or {}
     rows = data.get("stock_list") if isinstance(data, dict) else None
-    if not isinstance(rows, list) or len(rows) < 50:
-        raise RuntimeError(f"同花顺热榜数据不完整：收到 {len(rows) if isinstance(rows, list) else 0} 条")
+    if not isinstance(rows, list) or len(rows) < 100:
+        raise RuntimeError(f"同花顺接口当前仅返回 {len(rows) if isinstance(rows, list) else 0} 条，未达到完整前100条；本次不进行精选，避免把不完整榜单冒充前100")
     result = []
     seen = set()
     for row in rows:
@@ -98,8 +98,8 @@ def fetch_ths_hotlist(period="day"):
             "人气标签": str(tag.get("popularity_tag", "")),
         })
     result.sort(key=lambda x: x["热榜排名"])
-    if len(result) < 50:
-        raise RuntimeError(f"同花顺热榜去重后仅剩 {len(result)} 条，拒绝冒充前100")
+    if len(result) < 100:
+        raise RuntimeError(f"同花顺热榜去重后仅剩 {len(result)} 条，未达到完整前100条，拒绝冒充前100")
     return result[:100]
 
 
