@@ -92,6 +92,19 @@ jobs:
           tail -n 40 build-apk.log
           echo "APK 构建成功"
 
+      - name: 验证 APK 图标和安装包元数据
+        working-directory: android
+        run: |
+          set -e
+          APK=$(find bin -maxdepth 1 -name '*.apk' -print -quit)
+          test -n "$APK"
+          AAPT=$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)
+          test -n "$AAPT"
+          "$AAPT" dump badging "$APK" | tee apk-badging.txt
+          grep -q 'application-label:' apk-badging.txt
+          grep -q 'application-icon' apk-badging.txt
+          echo "APK_PACKAGE_AND_LAUNCHER_ICON_VERIFIED"
+
       - name: Upload APK
         if: success()
         uses: actions/upload-artifact@v4
