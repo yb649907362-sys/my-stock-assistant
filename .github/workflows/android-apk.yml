@@ -32,7 +32,7 @@ jobs:
           sudo apt-get clean
           sudo apt-get update -o Acquire::Retries=5
           sudo apt-get install -y --no-install-recommends \
-            git zip unzip \
+            git zip unzip librsvg2-bin \
             autoconf automake autopoint \
             libtool pkg-config \
             zlib1g-dev \
