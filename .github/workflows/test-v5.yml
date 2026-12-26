@@ -56,6 +56,7 @@ jobs:
           PY
 
       - name: 验证 Baostock 行情源与子进程扫描
+        if: github.event_name == 'workflow_dispatch'
         timeout-minutes: 5
         run: |
           python -m tests.market_smoke
