@@ -1,21 +1,21 @@
 
 [app]
 
-title = 智能选股助手
+title = 智能选股助手 V5.0
 package.name = stockassistant
 package.domain = org.stockassistant
 
 source.dir = .
 source.include_exts = py,png,jpg,jpeg,kv,atlas,json,csv
 
-version = 1.0.0
+version = 5.0.0
 
-requirements = python3,kivy
+requirements = python3,kivy,certifi
 
 orientation = portrait
 fullscreen = 0
 
-android.permissions = INTERNET
+android.permissions = INTERNET,ACCESS_NETWORK_STATE
 
 android.api = 35
 android.minapi = 23
