@@ -94,7 +94,7 @@ class StockAssistantApp(App):
             "四、最新选股名单", 17, WHITE, 32
         ))
         self.result_label = self.make_label(
-            "暂无数据，请先连接云端并获取结果。",
+            "暂无数据，请先启动全市场扫描并获取结果。",
             13, WHITE, 300
         )
         self.result_label.halign = "left"
@@ -105,7 +105,7 @@ class StockAssistantApp(App):
             "五、同花顺热榜精选（当天前100）", 17, WHITE, 34
         ))
         content.add_widget(self.make_label(
-            "从同花顺日榜前100中筛选，再通过V6.1趋势、形态、量价和周线条件精选。",
+            "读取同花顺公开日榜前100，再按V6.2趋势、形态、量价和周线条件复筛。",
             11, MUTED, 44
         ))
         self.hotlist_button = self.make_button(
@@ -325,6 +325,12 @@ class StockAssistantApp(App):
                 self.poll_event.cancel()
                 self.poll_event = None
             self.status_label.text = "扫描失败，请查看扫描进度中的错误信息。"
+            self.scan_button.disabled = False
+        elif state == "running":
+            self.scan_button.disabled = True
+            if not getattr(self, "poll_event", None):
+                self.poll_event = Clock.schedule_interval(self.poll_scan_status, 5)
+        else:
             self.scan_button.disabled = False
 
     def get_results(self, instance):
