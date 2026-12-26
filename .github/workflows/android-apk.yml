@@ -19,14 +19,6 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Prepare 阿斌优选 launcher icon
-        run: |
-          set -e
-          mkdir -p android/assets
-          rsvg-convert -w 512 -h 512 android/assets/app_icon.svg -o android/assets/app_icon.png
-          test -s android/assets/app_icon.png
-          file android/assets/app_icon.png
-
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
