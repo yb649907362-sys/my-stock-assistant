@@ -46,7 +46,7 @@ jobs:
           print("API 路由：")
           for route in api.app.routes:
               print(getattr(route, "path", ""))
-          required = {"/health", "/scan", "/status", "/results"}
+          required = {"/health", "/auth-check", "/scan", "/status", "/results"}
           actual = {getattr(route, "path", "") for route in api.app.routes}
           missing = required - actual
           if missing:
@@ -69,6 +69,8 @@ jobs:
           done
 
           curl -fsS http://127.0.0.1:8000/health
+          echo
+          curl -fsS http://127.0.0.1:8000/auth-check
           echo
           curl -fsS http://127.0.0.1:8000/status
           echo
