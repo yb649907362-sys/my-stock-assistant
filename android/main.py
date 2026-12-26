@@ -82,18 +82,6 @@ class StockAssistantApp(App):
         )
         content.add_widget(self.url_input)
 
-        self.key_input = TextInput(
-            text=saved.get("api_key", ""),
-            hint_text="首次使用输入 Render 的 SCAN_API_KEY（只需输入一次）",
-            multiline=False,
-            password=True,
-            size_hint_y=None,
-            height=dp(48),
-            font_size=sp(13),
-            padding=[dp(10), dp(12)]
-        )
-        content.add_widget(self.key_input)
-
         self.status_label = self.make_label(
             "连接状态：尚未连接", 13, GREEN, 36
         )
@@ -104,7 +92,7 @@ class StockAssistantApp(App):
         ))
 
         content.add_widget(self.make_label(
-            "密钥首次输入后会保存在本机；连接成功后可直接扫描。", 11, MUTED, 34
+            "无需密钥，连接成功后可直接扫描。", 11, MUTED, 34
         ))
 
         content.add_widget(self.make_label(
@@ -186,10 +174,6 @@ class StockAssistantApp(App):
             "Accept": "application/json"
         }
 
-        api_key = self.key_input.text.strip()
-        if api_key:
-            headers["x-api-key"] = api_key
-
         body = None
         if data is not None:
             body = json.dumps(data).encode("utf-8")
@@ -243,7 +227,6 @@ class StockAssistantApp(App):
         self.settings_store.put(
             "connection",
             server_url=self.url_input.text.strip().rstrip("/"),
-            api_key=self.key_input.text.strip()
         )
 
     def test_connection(self, instance):
