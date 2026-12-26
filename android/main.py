@@ -118,6 +118,10 @@ class StockAssistantApp(App):
         self.hotlist_label.halign = "left"
         self.hotlist_label.valign = "top"
         content.add_widget(self.hotlist_label)
+        content.add_widget(self.make_label(
+            "五、集合竞价（9:15—9:25）\n当前免费数据源未能稳定提供完整真实竞价数据，因此暂不输出竞价选股名单，避免模拟数据误导。"
+            , 11, MUTED, 62
+        ))
 
         scroll.add_widget(content)
         root.add_widget(scroll)
