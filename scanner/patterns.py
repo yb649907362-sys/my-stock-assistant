@@ -1,11 +1,6 @@
-
-# =====================================================
-# 智能选股助手 V4.0
-# 形态识别模块 - 完整优化版
-# =====================================================
+"""High-selectivity daily-chart pattern recognition for the main-board scanner."""
 
 import pandas as pd
-import numpy as np
 
 from config import (
     MA_CONVERGENCE_LIMIT,
@@ -19,21 +14,21 @@ from config import (
 )
 
 
-def safe_number(value, default=0):
+def _num(value, default=0.0):
     try:
-        number = float(value)
-
-        if pd.isna(number):
-            return default
-
-        return number
-
-    except (TypeError, ValueError):
+        value = float(value)
+        return default if pd.isna(value) else value
+    except (TypeError, ValueError, OverflowError):
         return default
 
 
 def detect_patterns(df):
+    """Return core setup flags, confirmation flags and a 0-40 setup score.
 
+    Core setups are bottom consolidation, limit-up pullback, box breakout and
+    low-volume pullback. A stock without at least one core setup is not a
+    selectable candidate, regardless of its trend score.
+    """
     result = {
         "底部蓄势": False,
         "涨停回调": False,
@@ -41,351 +36,131 @@ def detect_patterns(df):
         "缩量回踩": False,
         "均线企稳": False,
         "止跌反弹": False,
+        "核心形态数量": 0,
+        "确认信号数量": 0,
         "形态评分": 0,
         "形态说明": [],
     }
 
-    if df is None or len(df) < 30:
-        result["形态说明"].append("数据不足")
+    required = ["open", "high", "low", "close", "volume", "MA5", "MA10", "MA20"]
+    if df is None or len(df) < max(60, BOX_PERIOD + 5) or not all(c in df.columns for c in required):
+        result["形态说明"] = ["数据不足或缺少必要指标"]
         return result
 
-    data = df.copy().reset_index(drop=True)
-
-    required = [
-        "open", "high", "low", "close",
-        "volume", "MA5", "MA10", "MA20"
-    ]
-
-    if not all(
-        column in data.columns
-        for column in required
-    ):
-        result["形态说明"].append("缺少必要指标")
+    d = df[required].copy().reset_index(drop=True)
+    for col in required:
+        d[col] = pd.to_numeric(d[col], errors="coerce")
+    d = d.dropna(subset=required).reset_index(drop=True)
+    if len(d) < max(60, BOX_PERIOD + 5):
+        result["形态说明"] = ["有效数据不足"]
         return result
 
-    for column in required:
-        data[column] = pd.to_numeric(
-            data[column],
-            errors="coerce"
-        )
-
-    data = data.dropna(
-        subset=required
-    ).reset_index(drop=True)
-
-    if len(data) < 30:
-        result["形态说明"].append("有效数据不足")
+    last = d.iloc[-1]
+    prev = d.iloc[-2]
+    close, op, high, low, volume = (_num(last[x]) for x in ("close", "open", "high", "low", "volume"))
+    ma5, ma10, ma20 = (_num(last[x]) for x in ("MA5", "MA10", "MA20"))
+    prev_close = _num(prev["close"])
+    if min(close, ma5, ma10, ma20, volume) <= 0:
+        result["形态说明"] = ["价格、成交量或均线无效"]
         return result
 
-    last = data.iloc[-1]
-    prev = data.iloc[-2]
-    prev2 = data.iloc[-3]
+    notes = []
+    score = 0
+    core_count = 0
+    confirm_count = 0
 
-    close = safe_number(last["close"])
-    open_price = safe_number(last["open"])
-    high = safe_number(last["high"])
-    low = safe_number(last["low"])
-    volume = safe_number(last["volume"])
+    # Use only completed bars before today as volume baselines. This avoids
+    # comparing today's volume with an average that already includes itself.
+    prior5_vol = _num(d["volume"].iloc[-6:-1].mean())
+    prior10_vol = _num(d["volume"].iloc[-11:-1].mean())
+    vol5 = _num(d["volume"].tail(5).mean())
+    ma_spread = (max(ma5, ma10, ma20) - min(ma5, ma10, ma20)) / min(ma5, ma10, ma20) * 100
 
-    ma5 = safe_number(last["MA5"])
-    ma10 = safe_number(last["MA10"])
-    ma20 = safe_number(last["MA20"])
-
-    prev_close = safe_number(prev["close"])
-    prev_volume = safe_number(prev["volume"])
-
-    ma_values = [ma5, ma10, ma20]
-
-    if (
-        close <= 0
-        or min(ma_values) <= 0
-        or volume <= 0
-    ):
-        result["形态说明"].append("价格或均线无效")
-        return result
-
-    # =================================================
-    # 计算均线粘合度
-    # =================================================
-
-    ma_max = max(ma_values)
-    ma_min = min(ma_values)
-
-    convergence = (
-        (ma_max - ma_min) / ma_min * 100
-    )
-
-    # =================================================
-    # 计算成交量参考
-    # =================================================
-
-    vol_ma5 = safe_number(
-        data["volume"].tail(5).mean()
-    )
-
-    vol_ma10 = safe_number(
-        data["volume"].tail(10).mean()
-    )
-
-    previous_vol_ma5 = safe_number(
-        data["volume"].iloc[-6:-1].mean()
-    )
-
-    volume_ratio = (
-        volume / vol_ma5
-        if vol_ma5 > 0
-        else 0
-    )
-
-    # =================================================
-    # 1. 底部蓄势
-    # =================================================
-
+    # 1) Bottom accumulation: compressed MAs, tight range, near MA20 and
+    # without a material deterioration in the medium-term average.
     if ENABLE_BOTTOM_CONVERGENCE:
-
-        recent = data.tail(10)
-
-        recent_high = safe_number(
-            recent["high"].max()
-        )
-
-        recent_low = safe_number(
-            recent["low"].min()
-        )
-
-        price_range = (
-            (recent_high - recent_low)
-            / recent_low * 100
-            if recent_low > 0
-            else 999
-        )
-
-        bottom_position = (
-            close <= ma20 * 1.08
-            and close >= ma20 * 0.95
-        )
-
-        if (
-            convergence <= MA_CONVERGENCE_LIMIT
-            and price_range <= 15
-            and bottom_position
-            and volume <= vol_ma10 * 1.5
-        ):
+        recent = d.tail(15)
+        range_pct = (_num(recent["high"].max()) / max(_num(recent["low"].min()), 0.001) - 1) * 100
+        ma20_5ago = _num(d.iloc[-6]["MA20"])
+        ma20_stable = ma20_5ago > 0 and ma20 >= ma20_5ago * 0.98
+        near_ma20 = ma20 * 0.97 <= close <= ma20 * 1.08
+        volume_quiet = prior10_vol > 0 and vol5 <= prior10_vol * 1.15
+        if ma_spread <= MA_CONVERGENCE_LIMIT and range_pct <= 18 and ma20_stable and near_ma20 and volume_quiet:
             result["底部蓄势"] = True
-            result["形态评分"] += 10
-            result["形态说明"].append(
-                "底部蓄势：均线粘合不超过3%"
-            )
+            score += 12
+            core_count += 1
+            notes.append("底部蓄势：均线收敛、区间收窄、MA20走平")
 
-    # =================================================
-    # 2. 涨停回调
-    # =================================================
-
-    recent = data.tail(4).copy()
-
-    recent["涨幅"] = (
-        recent["close"]
-        / recent["close"].shift(1)
-        - 1
-    ) * 100
-
-    limit_up_found = False
-    limit_up_index = None
-
-    for i in range(len(recent) - 1):
-
-        row = recent.iloc[i]
-
-        pct = safe_number(row["涨幅"], -999)
-
-        # 主板普通股票涨停约10%
-        if pct >= 9.7:
-
-            limit_up_found = True
-            limit_up_index = i
-
-    if (
-        limit_up_found
-        and limit_up_index is not None
-        and limit_up_index < len(recent) - 1
-    ):
-
-        days_after = (
-            len(recent) - 1 - limit_up_index
-        )
-
-        if days_after in (1, 2):
-
-            limit_high = safe_number(
-                recent.iloc[limit_up_index]["high"]
-            )
-
-            pullback_low = safe_number(
-                recent.iloc[limit_up_index + 1:]["low"].min()
-            )
-
-            support = max(
-                safe_number(last["MA10"]),
-                safe_number(last["MA20"])
-            )
-
-            if (
-                pullback_low >= support * 0.97
-                and close <= limit_high
-            ):
-
-                result["涨停回调"] = True
-                result["形态评分"] += 8
-                result["形态说明"].append(
-                    "涨停后1至2日回调，支撑尚存"
-                )
-
-    # =================================================
-    # 3. 箱体突破
-    # =================================================
-
-    if ENABLE_BOX_BREAKOUT and len(data) > BOX_PERIOD:
-
-        box = data.iloc[
-            -(BOX_PERIOD + 1):-1
-        ]
-
-        box_high = safe_number(
-            box["high"].max()
-        )
-
-        box_low = safe_number(
-            box["low"].min()
-        )
-
-        previous_close = safe_number(
-            prev["close"]
-        )
-
-        breakout = (
-            close > box_high
-            and previous_close <= box_high
-        )
-
-        breakout_volume = (
-            vol_ma5 > 0
-            and volume >= vol_ma5 * BREAKOUT_VOLUME_RATIO
-        )
-
-        if breakout and breakout_volume:
-
+    # 2) Box breakout: compare today's bar against the preceding 20 bars;
+    # volume baseline excludes today and breakout must not be excessively extended.
+    if ENABLE_BOX_BREAKOUT and len(d) > BOX_PERIOD + 5:
+        box = d.iloc[-(BOX_PERIOD + 1):-1]
+        box_high = _num(box["high"].max())
+        box_low = _num(box["low"].min())
+        box_width = (box_high / max(box_low, 0.001) - 1) * 100
+        breakout = close > box_high * 1.002 and prev_close <= box_high * 1.01
+        volume_confirm = prior5_vol > 0 and volume >= prior5_vol * max(BREAKOUT_VOLUME_RATIO, 1.25)
+        not_chasing = close <= ma20 * 1.12
+        if box_width <= 22 and breakout and volume_confirm and not_chasing:
             result["箱体突破"] = True
-            result["形态评分"] += 10
-            result["形态说明"].append(
-                "20日箱体放量突破"
-            )
+            score += 15
+            core_count += 1
+            notes.append("箱体突破：窄幅整理后放量站上箱顶")
 
-    # =================================================
-    # 4. 缩量回踩
-    # =================================================
-
-    if ENABLE_SHRINK_PULLBACK:
-
-        previous_close_3 = safe_number(
-            data.iloc[-4]["close"]
-        )
-
-        pullback = (
-            close < prev_close
-            and prev_close < previous_close_3
-        )
-
-        shrink = (
-            previous_vol_ma5 > 0
-            and vol_ma5 <= previous_vol_ma5
-            and volume <= vol_ma5 * SHRINK_VOLUME_RATIO
-        )
-
-        support = (
-            close >= ma10 * (
-                1 - PULLBACK_DISTANCE_LIMIT / 100
-            )
-            and close >= ma20 * (
-                1 - PULLBACK_DISTANCE_LIMIT / 100
-            )
-        )
-
-        if pullback and shrink and support:
-
+    # 3) Shrinking pullback: recent pullback near MA10/MA20 with today's
+    # volume clearly below the prior five-session average.
+    if ENABLE_SHRINK_PULLBACK and len(d) >= 8:
+        pullback_3d = close < prev_close and _num(d.iloc[-3]["close"]) < _num(d.iloc[-4]["close"])
+        volume_shrink = prior5_vol > 0 and volume <= prior5_vol * min(SHRINK_VOLUME_RATIO, 0.85)
+        support_ok = close >= ma10 * (1 - PULLBACK_DISTANCE_LIMIT / 100) and close >= ma20 * 0.97
+        no_breakdown = close >= low * 1.002 and low >= ma20 * 0.95
+        if pullback_3d and volume_shrink and support_ok and no_breakdown:
             result["缩量回踩"] = True
-            result["形态评分"] += 10
-            result["形态说明"].append(
-                "连续回调缩量，均线支撑有效"
-            )
+            score += 13
+            core_count += 1
+            notes.append("缩量回踩：回调量能收缩且守住10/20日线区域")
 
-    # =================================================
-    # 5. 均线企稳
-    # =================================================
+    # 4) Limit-up pullback: recognize a recent main-board limit-up, followed
+    # by 1-3 sessions of controlled pullback with lower volume.
+    recent = d.tail(5).reset_index(drop=True)
+    limitup_pos = None
+    for i in range(1, len(recent) - 1):
+        pclose = _num(recent.iloc[i - 1]["close"])
+        this_close = _num(recent.iloc[i]["close"])
+        if pclose > 0 and (this_close / pclose - 1) * 100 >= 9.5:
+            limitup_pos = i
+    if limitup_pos is not None:
+        days_after = len(recent) - 1 - limitup_pos
+        limitup_vol = _num(recent.iloc[limitup_pos]["volume"])
+        pullback_low = _num(recent.iloc[limitup_pos + 1:]["low"].min())
+        controlled = 1 <= days_after <= 3 and limitup_vol > 0 and volume <= limitup_vol * 0.85
+        support = pullback_low >= ma20 * 0.97 and close >= ma10 * 0.97
+        not_extended = close <= ma20 * 1.15
+        if controlled and support and not_extended:
+            result["涨停回调"] = True
+            score += 13
+            core_count += 1
+            notes.append("涨停回调：涨停后1至3日缩量整理，支撑未破")
 
-    ma_support = (
-        low <= ma10 * 1.015
-        and close >= ma10
-        and close >= ma20
-    )
-
-    bullish = close >= open_price
-
-    if ma_support and bullish:
-
+    # Confirmation signals add quality but cannot substitute for a core setup.
+    if low <= ma10 * 1.015 and close >= ma10 and close >= ma20 and close >= op:
         result["均线企稳"] = True
-        result["形态评分"] += 7
-        result["形态说明"].append(
-            "回踩10日线后企稳"
-        )
+        score += 4
+        confirm_count += 1
+        notes.append("确认：回踩10日线收复并站稳")
 
-    # =================================================
-    # 6. 止跌反弹
-    # =================================================
-
-    recent_five = data.tail(5)
-
-    recent_low = safe_number(
-        recent_five["low"].min()
-    )
-
-    previous_low = safe_number(
-        data.iloc[-6:-1]["low"].min()
-    )
-
-    stop_falling = (
-        recent_low >= previous_low * 0.995
-    )
-
-    rebound = (
-        close > prev_close
-        and close >= open_price
-        and close > ma5
-    )
-
-    volume_stable = (
-        volume >= vol_ma5 * 0.7
-    )
-
-    if stop_falling and rebound and volume_stable:
-
+    recent_low = _num(d["low"].tail(5).min())
+    prior_low = _num(d["low"].iloc[-10:-5].min())
+    if prior_low > 0 and recent_low >= prior_low * 0.995 and close > prev_close and close >= op and close > ma5:
         result["止跌反弹"] = True
-        result["形态评分"] += 8
-        result["形态说明"].append(
-            "低点企稳，出现反弹信号"
-        )
+        score += 4
+        confirm_count += 1
+        notes.append("确认：低点止跌并出现向上收复")
 
-    # =================================================
-    # 评分上限
-    # =================================================
-
-    result["形态评分"] = min(
-        30,
-        int(result["形态评分"])
-    )
-
-    if not result["形态说明"]:
-        result["形态说明"].append(
-            "暂无明确形态信号"
-        )
-
+    result["核心形态数量"] = core_count
+    result["确认信号数量"] = confirm_count
+    result["形态评分"] = min(score, 40)
+    if not notes:
+        notes.append("无符合高标准的核心形态")
+    result["形态说明"] = notes
     return result
