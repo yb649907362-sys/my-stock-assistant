@@ -1,7 +1,4 @@
-"""Offline validation for intraday selectors; no live data or secrets required."""
-from datetime import datetime
-from zoneinfo import ZoneInfo
-
+"""Offline validation for the free THS hot-list selector."""
 from scanner import intraday
 
 
@@ -12,20 +9,6 @@ def main():
     assert not intraday._main_board("300750")
     assert not intraday._main_board("688001")
     assert not intraday._main_board("830001")
-
-    sample = [
-        {"code": "600000", "name": "浦发银行", "price": 10.2, "close": 10.0,
-         "jjzf": 2.0, "jje": 12_000_000, "noe": 3_000_000, "trend": 1, "time": 1760000000000},
-        {"code": "300750", "name": "宁德时代", "price": 200, "close": 195,
-         "jjzf": 2.5, "jje": 90_000_000, "noe": 20_000_000, "trend": 1},
-        {"code": "000002", "name": "万科A", "price": 8.0, "close": 8.0,
-         "jjzf": 0.0, "jje": 15_000_000, "noe": 2_000_000, "trend": 1},
-        {"code": "600001", "name": "测试股", "price": 8.0, "close": 8.0,
-         "jjzf": 2.0, "jje": 1_000_000, "noe": 500_000, "trend": 1},
-    ]
-    scored = intraday.score_auction_rows(sample)
-    assert len(scored) == 1, scored
-    assert scored[0]["代码"] == "600000"
 
     original = intraday._get_json
     try:
@@ -44,7 +27,9 @@ def main():
     finally:
         intraday._get_json = original
 
-    print("INTRADAY_OFFLINE_TEST_PASS board_filter=ok auction_filter=ok ths_top100_parser=ok")
+    assert not hasattr(intraday, "fetch_auction")
+    assert not hasattr(intraday, "run_auction_selection")
+    print("FREE_HOTLIST_OFFLINE_TEST_PASS board_filter=ok ths_top100_parser=ok no_xtick_dependency=ok")
 
 
 if __name__ == "__main__":
