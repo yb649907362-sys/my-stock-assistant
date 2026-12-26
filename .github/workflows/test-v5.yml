@@ -55,9 +55,9 @@ jobs:
           PY
 
       - name: 启动 API 服务
-        env:
-          SCAN_API_KEY: ci-test-secret
         run: |
+          export SCAN_API_KEY=ci-test-secret
+          echo "SCAN_API_KEY=ci-test-secret" >> "$GITHUB_ENV"
           uvicorn api:app --host 127.0.0.1 --port 8000 > api-test.log 2>&1 &
           echo $! > api.pid
 
