@@ -1,10 +1,16 @@
 
+# =====================================================
+# 智能选股助手 V4.0
+# 股票形态识别引擎
+# =====================================================
+
 import pandas as pd
 
 from config import (
     ENABLE_BOTTOM_CONVERGENCE,
     ENABLE_BOX_BREAKOUT,
     ENABLE_SHRINK_PULLBACK,
+    MA_CONVERGENCE_LIMIT,
     BOX_PERIOD,
     BREAKOUT_VOLUME_RATIO,
     SHRINK_VOLUME_RATIO,
@@ -23,6 +29,9 @@ def detect_patterns(df):
     4. 缩量回踩
     5. 均线企稳
     6. 止跌反弹
+
+    只有底部蓄势强制使用均线粘合阈值。
+    其他形态独立识别。
     """
 
     result = {
@@ -42,14 +51,19 @@ def detect_patterns(df):
     d = df.copy()
 
     required = [
-        "close", "volume",
-        "MA5", "MA10", "MA20"
+        "close",
+        "volume",
+        "MA5",
+        "MA10",
+        "MA20"
     ]
 
     if not all(c in d.columns for c in required):
         return result
 
-    d = d.dropna(subset=required).reset_index(drop=True)
+    d = d.dropna(
+        subset=required
+    ).reset_index(drop=True)
 
     if len(d) < 30:
         return result
@@ -67,27 +81,31 @@ def detect_patterns(df):
     if min(close, ma5, ma10, ma20) <= 0:
         return result
 
-    # 前5日均量，不包含当天
+    # 前5个交易日均量，不包含当天
     previous_volume = (
         d["volume"].shift(1).tail(5).mean()
     )
 
-    if pd.isna(previous_volume) or previous_volume <= 0:
+    if (
+        pd.isna(previous_volume)
+        or previous_volume <= 0
+    ):
         return result
 
     volume_ratio = volume / previous_volume
 
-    # =========================
+    # =================================================
     # 1. 底部缩量蓄势
-    # =========================
+    # 只有该形态强制满足配置中的均线粘合阈值
+    # =================================================
 
     if ENABLE_BOTTOM_CONVERGENCE and len(d) >= 20:
 
         recent = d.tail(10)
 
         price_range = (
-            recent["close"].max() -
-            recent["close"].min()
+            recent["close"].max()
+            - recent["close"].min()
         ) / close * 100
 
         recent_avg_volume = (
@@ -95,28 +113,33 @@ def detect_patterns(df):
         )
 
         ma_spread = (
-            max(ma5, ma10, ma20) -
-            min(ma5, ma10, ma20)
+            max(ma5, ma10, ma20)
+            - min(ma5, ma10, ma20)
         ) / min(ma5, ma10, ma20) * 100
 
         near_mid_term_ma = (
-            close >= ma20 * 0.95 and
-            close <= ma20 * 1.08
+            ma20 * 0.95 <= close <= ma20 * 1.08
+        )
+
+        convergence_valid = (
+            ma_spread <= MA_CONVERGENCE_LIMIT
         )
 
         if (
             price_range <= 12
             and volume < recent_avg_volume
-            and ma_spread <= 5
+            and convergence_valid
             and near_mid_term_ma
         ):
             result["底部蓄势"] = True
             result["形态评分"] += 20
-            result["形态说明"].append("底部缩量蓄势")
+            result["形态说明"].append(
+                "底部缩量蓄势（均线粘合达标）"
+            )
 
-    # =========================
+    # =================================================
     # 2. 涨停后1-2日回调
-    # =========================
+    # =================================================
 
     if "涨跌幅" in d.columns and len(d) >= 3:
 
@@ -142,9 +165,7 @@ def detect_patterns(df):
                 -10 <= pullback_ratio <= 3
             )
 
-            shrinking = (
-                volume_ratio <= 1.0
-            )
+            shrinking = volume_ratio <= 1.0
 
             if (
                 supported
@@ -157,9 +178,10 @@ def detect_patterns(df):
                     "涨停后缩量回调"
                 )
 
-    # =========================
+    # =================================================
     # 3. 箱体有效突破
-    # =========================
+    # 不受3%均线粘合条件限制
+    # =================================================
 
     if ENABLE_BOX_BREAKOUT:
 
@@ -196,9 +218,10 @@ def detect_patterns(df):
                     "放量突破箱体"
                 )
 
-    # =========================
+    # =================================================
     # 4. 缩量回踩
-    # =========================
+    # 不受3%均线粘合条件限制
+    # =================================================
 
     if ENABLE_SHRINK_PULLBACK:
 
@@ -229,9 +252,9 @@ def detect_patterns(df):
                 "缩量回踩10日线"
             )
 
-    # =========================
+    # =================================================
     # 5. 均线企稳
-    # =========================
+    # =================================================
 
     if (
         close >= ma5
@@ -244,9 +267,9 @@ def detect_patterns(df):
             "均线支撑企稳"
         )
 
-    # =========================
+    # =================================================
     # 6. 止跌反弹
-    # =========================
+    # =================================================
 
     prev_close = float(prev["close"])
     prev_volume = float(prev["volume"])
@@ -263,7 +286,8 @@ def detect_patterns(df):
         )
 
     result["形态评分"] = min(
-        result["形态评分"], 100
+        result["形态评分"],
+        100
     )
 
     return result
