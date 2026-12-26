@@ -28,7 +28,16 @@ def main():
             f"Incomplete full-market scan: total={total}, completed={completed}"
         )
 
+    if selected > 10:
+        raise RuntimeError(f"Shortlist exceeded 10 stocks: {selected}")
+
     if selected:
+        if "核心形态数量" not in results.columns or (results["核心形态数量"] < 1).any():
+            raise RuntimeError("候选股缺少核心形态确认")
+        if "确认信号数量" not in results.columns or (results["确认信号数量"] < 1).any():
+            raise RuntimeError("候选股缺少止稳/反弹确认")
+        if (results["周线评分"] < 10).any():
+            raise RuntimeError("候选股周线评分不足")
         invalid_price = results[
             (results["收盘价"].isna())
             | (results["收盘价"] <= 0)
