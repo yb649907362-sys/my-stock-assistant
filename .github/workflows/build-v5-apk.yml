@@ -2,13 +2,8 @@
 name: V5.0 Android APK 构建
 
 on:
+  # Build only after the backend and deployment checks have passed.
   workflow_dispatch:
-  push:
-    branches:
-      - main
-    paths:
-      - "android/**"
-      - ".github/workflows/build-v5-apk.yml"
 
 permissions:
   contents: read
