@@ -173,7 +173,7 @@ def home():
     return {
         "name": APP_NAME,
         "version": VERSION,
-        "message": "智能选股助手云端服务运行正常",
+        "message": "阿斌优选云端服务运行正常",
         "time": now_text(),
     }
 
@@ -305,15 +305,37 @@ def get_results(limit: int = 100):
         {}
     )
 
+    current_state = str(status.get("status", "idle")).lower()
+
+    # Never present a previous run's shortlist as if it belonged to the
+    # scan currently running or to a failed scan.
+    if current_state in ("running", "pending"):
+        return {
+            "success": True,
+            "count": 0,
+            "returned": 0,
+            "status": current_state,
+            "results": [],
+            "message": "全市场扫描尚未完成，暂不返回旧名单",
+        }
+
+    if current_state in ("failed", "error"):
+        return {
+            "success": False,
+            "count": 0,
+            "returned": 0,
+            "status": current_state,
+            "results": [],
+            "message": "最近一次扫描失败，旧名单已隐藏",
+            "error": status.get("error", status.get("message", "")),
+        }
+
     if not JSON_FILE.exists():
 
         return {
             "success": True,
             "count": 0,
-            "status": status.get(
-                "status",
-                "idle"
-            ),
+            "status": current_state,
             "results": [],
             "message": "暂时没有扫描结果",
         }
