@@ -6,7 +6,7 @@ package.name = stockassistant
 package.domain = org.stockassistant
 
 source.dir = .
-source.include_exts = py,png,jpg,jpeg,kv,atlas,json,csv
+source.include_exts = py,png,jpg,jpeg,kv,atlas,json,csv,otf,ttf
 
 version = 5.0.0
 
