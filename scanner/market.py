@@ -211,11 +211,6 @@ def get_daily_data(code):
         start_time = time.time()
 
         try:
-            log(
-                f"{code} 请求行情 "
-                f"{attempt + 1}/{REQUEST_MAX_RETRIES + 1}"
-            )
-
             if timeout_enabled:
                 signal.setitimer(
                     signal.ITIMER_REAL,
@@ -249,7 +244,6 @@ def get_daily_data(code):
                 rows.append(rs.get_row_data())
 
             if not rows:
-                log(f"{code} 没有行情记录")
                 return None
 
             df = pd.DataFrame(
@@ -271,12 +265,6 @@ def get_daily_data(code):
                     f"耗时：{elapsed}秒"
                 )
                 return None
-
-            log(
-                f"{code} 获取成功，"
-                f"有效记录：{len(cleaned)}，"
-                f"耗时：{elapsed}秒"
-            )
 
             return cleaned
 
