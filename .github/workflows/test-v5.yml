@@ -90,6 +90,23 @@ jobs:
           curl -fsS -H "x-api-key: ci-test-secret" "http://127.0.0.1:8000/results?limit=5"
           echo
 
+      - name: 验证 Render 云端部署
+        timeout-minutes: 3
+        run: |
+          set -e
+          ok=0
+          for i in $(seq 1 18); do
+            response=$(curl --silent --show-error --max-time 10 https://my-stock-assistant.onrender.com/health || true)
+            if echo "$response" | python -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d.get("status") == "ok" and d.get("api_key_configured") is True else 1)' 2>/dev/null; then
+              echo "Render 云端服务可用，密钥配置正常：$response"
+              ok=1
+              break
+            fi
+            echo "等待 Render 部署/唤醒，第${i}次"
+            sleep 5
+          done
+          test "$ok" = "1"
+
       - name: 输出服务日志
         if: always()
         run: |
