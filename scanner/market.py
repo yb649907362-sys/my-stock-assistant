@@ -1,7 +1,7 @@
 
 # =====================================================
 # 智能选股助手 V4.0
-# 行情获取模块 - 诊断增强版
+# 行情获取模块 - 效率优化版
 # =====================================================
 
 import os
@@ -20,14 +20,14 @@ from config import (
     STALE_DAYS,
     EXCLUDE_ST,
     EXCLUDE_DELISTING,
-    REQUEST_RETRY,
-    RETRY_DELAY_SECONDS,
 )
 
 CHINA_TZ = ZoneInfo("Asia/Shanghai")
 
-# 单次行情请求和数据读取的最长等待时间
-REQUEST_TIMEOUT_SECONDS = 45
+# 行情请求优化参数
+REQUEST_TIMEOUT_SECONDS = 20
+REQUEST_MAX_RETRIES = 1
+REQUEST_RETRY_DELAY = 1
 
 
 def china_now():
@@ -36,7 +36,7 @@ def china_now():
 
 def log(message):
     print(
-        f"[行情诊断][PID:{os.getpid()}] {message}",
+        f"[行情优化][PID:{os.getpid()}] {message}",
         flush=True
     )
 
@@ -48,31 +48,23 @@ def timeout_handler(signum, frame):
 
 
 def enable_request_timeout():
-    """
-    GitHub Actions 使用 Linux。
-    使用 SIGALRM 中断阻塞中的行情请求和数据读取。
-    """
-
     if not hasattr(signal, "SIGALRM"):
         return False
 
-    signal.signal(
-        signal.SIGALRM,
-        timeout_handler
-    )
-
-    return True
+    try:
+        signal.signal(signal.SIGALRM, timeout_handler)
+        return True
+    except Exception:
+        return False
 
 
 # =====================================================
-# Baostock 登录
+# Baostock 登录与退出
 # =====================================================
 
 def login_baostock():
-
     try:
         log("正在登录 Baostock")
-
         result = bs.login()
 
         if result.error_code == "0":
@@ -87,12 +79,7 @@ def login_baostock():
     return False
 
 
-# =====================================================
-# Baostock 退出
-# =====================================================
-
 def logout_baostock():
-
     try:
         bs.logout()
         log("Baostock 已退出")
@@ -105,7 +92,6 @@ def logout_baostock():
 # =====================================================
 
 def is_excluded_stock(name):
-
     if not name:
         return True
 
@@ -129,15 +115,13 @@ def is_excluded_stock(name):
 # =====================================================
 
 def get_stock_list():
-
     stocks = []
 
     if not login_baostock():
         return []
 
     try:
-
-        log("正在获取股票列表")
+        log("正在获取沪深主板股票列表")
 
         rs = bs.query_stock_basic()
 
@@ -146,7 +130,6 @@ def get_stock_list():
             return []
 
         while rs.next():
-
             row = rs.get_row_data()
 
             if len(row) < 6:
@@ -169,13 +152,11 @@ def get_stock_list():
 
         stocks = list(dict.fromkeys(stocks))
 
-        log("股票列表获取完成")
-        log(f"符合范围股票数量：{len(stocks)}")
+        log(f"股票列表获取完成：{len(stocks)}只")
 
         return stocks
 
     except Exception as e:
-
         log("股票列表处理异常：" + str(e))
         return []
 
@@ -188,7 +169,6 @@ def get_stock_list():
 # =====================================================
 
 def get_daily_data(code):
-
     now = china_now()
 
     end_date = now.strftime("%Y-%m-%d")
@@ -203,19 +183,15 @@ def get_daily_data(code):
         "tradestatus,pctChg,isST"
     )
 
-    retries = max(0, int(REQUEST_RETRY))
-
     timeout_enabled = enable_request_timeout()
 
-    for attempt in range(retries + 1):
-
+    for attempt in range(REQUEST_MAX_RETRIES + 1):
         start_time = time.time()
 
         try:
-
             log(
-                f"{code} 开始请求行情 "
-                f"第{attempt + 1}/{retries + 1}次"
+                f"{code} 请求行情 "
+                f"{attempt + 1}/{REQUEST_MAX_RETRIES + 1}"
             )
 
             if timeout_enabled:
@@ -234,14 +210,13 @@ def get_daily_data(code):
             )
 
             if rs.error_code != "0":
-
                 log(
-                    f"{code} 行情接口返回错误："
+                    f"{code} 行情接口错误："
                     f"{rs.error_msg}"
                 )
 
-                if attempt < retries:
-                    time.sleep(RETRY_DELAY_SECONDS)
+                if attempt < REQUEST_MAX_RETRIES:
+                    time.sleep(REQUEST_RETRY_DELAY)
                     continue
 
                 return None
@@ -252,7 +227,7 @@ def get_daily_data(code):
                 rows.append(rs.get_row_data())
 
             if not rows:
-                log(f"{code} 没有返回行情数据")
+                log(f"{code} 没有行情记录")
                 return None
 
             df = pd.DataFrame(
@@ -263,19 +238,20 @@ def get_daily_data(code):
             cleaned = clean_daily_data(df)
 
             elapsed = round(
-                time.time() - start_time, 2
+                time.time() - start_time,
+                2
             )
 
             if cleaned is None:
                 log(
-                    f"{code} 行情清洗后无有效数据，"
-                    f"原始记录数：{len(rows)}，"
+                    f"{code} 数据清洗未通过，"
+                    f"原始记录：{len(rows)}，"
                     f"耗时：{elapsed}秒"
                 )
                 return None
 
             log(
-                f"{code} 行情获取成功，"
+                f"{code} 获取成功，"
                 f"有效记录：{len(cleaned)}，"
                 f"耗时：{elapsed}秒"
             )
@@ -283,32 +259,25 @@ def get_daily_data(code):
             return cleaned
 
         except TimeoutError as e:
-
             log(f"{code} 请求超时：{e}")
 
-            if attempt < retries:
-                log(f"{code} 准备重试")
-                time.sleep(RETRY_DELAY_SECONDS)
+            if attempt < REQUEST_MAX_RETRIES:
+                time.sleep(REQUEST_RETRY_DELAY)
 
         except Exception as e:
+            log(f"{code} 请求异常：{str(e)}")
 
-            log(
-                f"{code} 行情获取异常：{str(e)}"
-            )
-
-            if attempt < retries:
-                time.sleep(RETRY_DELAY_SECONDS)
+            if attempt < REQUEST_MAX_RETRIES:
+                time.sleep(REQUEST_RETRY_DELAY)
 
         finally:
-
             if timeout_enabled:
                 signal.setitimer(
                     signal.ITIMER_REAL,
                     0
                 )
 
-    log(f"{code} 多次请求失败，跳过该股票")
-
+    log(f"{code} 请求失败，跳过")
     return None
 
 
@@ -317,7 +286,6 @@ def get_daily_data(code):
 # =====================================================
 
 def clean_daily_data(df):
-
     if df is None or df.empty:
         return None
 
@@ -337,9 +305,7 @@ def clean_daily_data(df):
     ]
 
     for column in numeric_columns:
-
         if column in df.columns:
-
             df[column] = pd.to_numeric(
                 df[column],
                 errors="coerce"
@@ -391,7 +357,6 @@ def clean_daily_data(df):
     ]
 
     if EXCLUDE_ST and "isST" in df.columns:
-
         df = df[
             df["isST"].fillna(0) == 0
         ]
@@ -409,7 +374,6 @@ def clean_daily_data(df):
         return None
 
     latest_date = df["date"].iloc[-1].date()
-
     today = china_now().date()
 
     stale_days = (today - latest_date).days
@@ -425,7 +389,6 @@ def clean_daily_data(df):
 # =====================================================
 
 def get_latest_trade_date(df):
-
     if df is None or df.empty:
         return None
 
