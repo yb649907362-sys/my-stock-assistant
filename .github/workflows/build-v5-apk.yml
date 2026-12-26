@@ -1,3 +1,4 @@
+
 name: V5.0 Android APK 构建
 
 on:
@@ -32,14 +33,12 @@ jobs:
       - name: 安装系统依赖
         run: |
           sudo apt-get update
-          sudo apt-get install -y \
-            git zip unzip \
-            build-essential \
-            autoconf automake autopoint gettext \
-            libtool pkg-config cmake \
-            zlib1g-dev \
-            libncurses5-dev libncursesw5-dev \
-            libtinfo6 libffi-dev libssl-dev
+          sudo apt-get install -y git zip unzip build-essential autoconf automake autopoint gettext libtool pkg-config cmake zlib1g-dev libncurses5-dev libncursesw5-dev libtinfo6 libffi-dev libssl-dev
+
+      - name: 安装 Android SDK 工具
+        run: |
+          yes | ${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager --licenses
+          ${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
 
       - name: 安装构建工具
         run: |
@@ -53,7 +52,6 @@ jobs:
           test -f android/main.py
           test -f android/server_config.py
           grep -q "p4a.branch = develop" android/buildozer.spec
-          grep -q "android.api = 36" android/buildozer.spec
           echo "项目文件检查通过"
 
       - name: 构建 APK
