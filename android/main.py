@@ -128,24 +128,7 @@ class StockAssistantApp(App):
         content.add_widget(self.result_label)
 
         content.add_widget(self.make_label(
-            "五、集合竞价精选（09:15—09:25）", 17, WHITE, 34
-        ))
-        content.add_widget(self.make_label(
-            "实时竞价强度初筛，再用日线/周线形态二次确认；需要云端配置XTick数据令牌。",
-            11, MUTED, 44
-        ))
-        content.add_widget(self.make_button(
-            "开始集合竞价精选 3—5 只", self.run_auction_selection
-        ))
-        self.auction_label = self.make_label(
-            "等待集合竞价数据", 13, WHITE, 220
-        )
-        self.auction_label.halign = "left"
-        self.auction_label.valign = "top"
-        content.add_widget(self.auction_label)
-
-        content.add_widget(self.make_label(
-            "六、同花顺热榜精选（当天前100）", 17, WHITE, 34
+            "五、同花顺热榜精选（当天前100）", 17, WHITE, 34
         ))
         content.add_widget(self.make_label(
             "从同花顺日榜前100中筛选，再通过V6.1趋势、形态、量价和周线条件精选。",
@@ -194,13 +177,6 @@ class StockAssistantApp(App):
         button.bind(on_release=callback)
         return button
 
-    def run_auction_selection(self, instance):
-        self.auction_label.text = "正在获取09:15—09:25实时竞价数据并进行二次筛选……"
-        self.run_background(
-            lambda: self.request_api("/auction/scan?limit=5", "POST"),
-            self.auction_success
-        )
-
     def run_hotlist_selection(self, instance):
         self.hotlist_label.text = "正在获取同花顺当天热榜前100，并进行技术形态复筛……"
         self.run_background(
@@ -228,15 +204,8 @@ class StockAssistantApp(App):
                 lines.append(
                     f"   同花顺排名：{stock.get('热榜排名')} 热度：{stock.get('热度值')}"
                 )
-            if "竞价涨幅" in stock:
-                lines.append(
-                    f"   竞价涨幅：{stock.get('竞价涨幅')}% 竞价金额：{stock.get('竞价金额')}"
-                )
             lines.append("   形态：" + str(stock.get("形态", ""))[:180])
         return "\n".join(lines)
-
-    def auction_success(self, payload):
-        self.auction_label.text = self.format_shortlist(payload, "集合竞价精选")
 
     def hotlist_success(self, payload):
         self.hotlist_label.text = self.format_shortlist(payload, "同花顺热榜精选")
