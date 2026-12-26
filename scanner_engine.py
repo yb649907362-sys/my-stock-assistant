@@ -54,7 +54,7 @@ from scanner.patterns import detect_patterns
 from scanner.scoring import calculate_score
 
 
-VERSION = "V5.0"
+VERSION = "V6.0"
 CHINA_TZ = ZoneInfo("Asia/Shanghai")
 WORKER_READY = False
 
@@ -69,7 +69,7 @@ def china_now():
 
 def log(message):
     print(
-        f"[V5.0][PID:{os.getpid()}] {message}",
+        f"[V6.0][PID:{os.getpid()}] {message}",
         flush=True
     )
 
@@ -134,18 +134,24 @@ def save_status(status):
 def worker_init():
     global WORKER_READY
 
-    try:
-        WORKER_READY = bool(login_baostock())
+    # Retry transient provider connection failures before failing the pool.
+    last_error = None
+    for attempt in range(3):
+        try:
+            WORKER_READY = bool(login_baostock())
+            if WORKER_READY:
+                log("行情接口登录成功")
+                return
+            last_error = "Baostock 登录返回失败"
+        except Exception as exc:
+            last_error = str(exc)
+            log(f"工作进程登录第{attempt + 1}次失败：{exc}")
 
-        if not WORKER_READY:
-            raise RuntimeError("Baostock 行情接口登录失败，终止扫描工作进程")
+        if attempt < 2:
+            time.sleep(1.5 * (attempt + 1))
 
-        log("行情接口登录成功")
-
-    except Exception as exc:
-        WORKER_READY = False
-        log(f"工作进程初始化失败：{exc}")
-        raise
+    WORKER_READY = False
+    raise RuntimeError(f"Baostock 行情接口登录失败：{last_error}")
 
 
 # ============================================================
@@ -261,22 +267,21 @@ def scan_one_stock(stock):
         if df is None or len(df) < MIN_DAILY_BARS:
             return None, None
 
+        # Apply the configured price ceiling before rolling indicators.
+        # The eligibility rule is unchanged; this skips unnecessary CPU work.
+        raw_close = safe_float(df.iloc[-1].get("close"), 4)
+        if raw_close is None or raw_close <= 0 or raw_close > PRICE_LIMIT:
+            return None, None
+
         df = calculate_indicators(df)
 
         if df is None or df.empty:
             return None, None
 
         latest = df.iloc[-1]
+        close = safe_float(latest.get("close"), 4)
 
-        close = safe_float(
-            latest.get("close"),
-            4
-        )
-
-        if close is None or close <= 0:
-            return None, None
-
-        if close > PRICE_LIMIT:
+        if close is None or close <= 0 or close > PRICE_LIMIT:
             return None, None
 
         weekly = calculate_weekly(df)
@@ -577,7 +582,7 @@ def main():
     total = 0
 
     log("=" * 55)
-    log("智能选股助手 V5.0 启动")
+    log("智能选股助手 V6.0 启动")
     log(f"收盘价上限：{PRICE_LIMIT}元")
     log(f"最低评分：{MIN_SCORE}")
     log(f"工作进程：{MAX_WORKERS}")
@@ -805,7 +810,7 @@ def main():
         })
 
         log("=" * 55)
-        log("V5.0 全市场扫描完成")
+        log("V6.0 全市场扫描完成")
         log(f"扫描总数：{total}")
         log(f"完成数量：{completed}")
         log(f"入选数量：{len(df)}")
