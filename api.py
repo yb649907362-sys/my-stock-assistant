@@ -186,7 +186,6 @@ def health():
         "version": VERSION,
         "features": {
             "ths_hotlist": True,
-            "auction_selector": bool(os.getenv("XTICK_TOKEN", "").strip()),
         },
         "time": now_text(),
     }
@@ -390,18 +389,6 @@ def get_results(limit: int = 100):
 # 5. 查询单只股票详情
 # GET /stock/{code}
 # ============================================================
-
-@app.post("/auction/scan")
-def auction_scan(limit: int = 5):
-    """Select 3-5 candidates from live 09:15-09:25 auction data."""
-    try:
-        from scanner.intraday import run_auction_selection
-        return run_auction_selection(limit=limit)
-    except RuntimeError as exc:
-        raise HTTPException(status_code=503, detail=str(exc))
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail="集合竞价筛选失败：" + str(exc)[:240])
-
 
 @app.post("/hotlist/scan")
 def hotlist_scan(limit: int = 5):
