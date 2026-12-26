@@ -46,7 +46,7 @@ jobs:
           import scanner.scoring
           import scanner_engine
           import api
-          required = {"/health", "/auth-check", "/scan", "/status", "/results", "/auction/scan", "/hotlist/scan"}
+          required = {"/health", "/auth-check", "/scan", "/status", "/results", "/hotlist/scan"}
           actual = {getattr(route, "path", "") for route in api.app.routes}
           missing = required - actual
           if missing:
@@ -54,10 +54,10 @@ jobs:
           print("V6.1 核心模块与 API 路由检查通过")
           PY
 
-      - name: 盘前竞价与同花顺热榜模块离线测试
+      - name: 免费同花顺热榜模块离线测试
         run: |
           python -m tests.intraday_smoke
-          echo "盘前竞价与热榜模块离线测试通过"
+          echo "免费热榜模块离线测试通过"
 
       - name: 真实行情全市场扫描与耗时统计
         timeout-minutes: 45
