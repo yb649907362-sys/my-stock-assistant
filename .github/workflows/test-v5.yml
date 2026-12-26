@@ -1,7 +1,7 @@
-name: V6.1 自动检测与全市场实测
+name: V6.2 自动检测与全市场实测
 
 concurrency:
-  group: v61-live-scan-test
+  group: v62-live-scan-test
   cancel-in-progress: true
 
 on:
@@ -51,7 +51,7 @@ jobs:
           missing = required - actual
           if missing:
               raise RuntimeError(f"缺少 API 路由：{missing}")
-          print("V6.1 核心模块与 API 路由检查通过")
+          print("V6.2 核心模块与 API 路由检查通过")
           PY
 
       - name: 免费同花顺热榜模块离线测试
