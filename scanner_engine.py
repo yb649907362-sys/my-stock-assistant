@@ -180,10 +180,13 @@ def calculate_weekly(df):
 
     data = df[required].copy()
 
-    data["date"] = pd.to_datetime(
-        data["date"],
-        errors="coerce"
-    )
+    # Market data is already normalized by clean_daily_data().
+    # Convert only when a caller supplies unnormalized input.
+    if not pd.api.types.is_datetime64_any_dtype(data["date"]):
+        data["date"] = pd.to_datetime(
+            data["date"],
+            errors="coerce"
+        )
 
     for column in [
         "open",
@@ -192,10 +195,11 @@ def calculate_weekly(df):
         "close",
         "volume",
     ]:
-        data[column] = pd.to_numeric(
-            data[column],
-            errors="coerce"
-        )
+        if not pd.api.types.is_numeric_dtype(data[column]):
+            data[column] = pd.to_numeric(
+                data[column],
+                errors="coerce"
+            )
 
     data = data.dropna(
         subset=["date", "close", "volume"]
