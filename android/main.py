@@ -267,7 +267,7 @@ class StockAssistantApp(App):
             method=method
         )
 
-        with urllib.request.urlopen(request, timeout=60) as response:
+        with urllib.request.urlopen(request, timeout=180) as response:
             raw = response.read().decode("utf-8")
             if not raw:
                 return {}
