@@ -1,10 +1,30 @@
+
 import pandas as pd
+
+from config import (
+    ENABLE_BOTTOM_CONVERGENCE,
+    ENABLE_BOX_BREAKOUT,
+    ENABLE_SHRINK_PULLBACK,
+    BOX_PERIOD,
+    BREAKOUT_VOLUME_RATIO,
+    SHRINK_VOLUME_RATIO,
+    PULLBACK_DISTANCE_LIMIT,
+)
 
 
 def detect_patterns(df):
     """
     V4.0 股票形态识别引擎
+
+    形态：
+    1. 底部缩量蓄势
+    2. 涨停后回调
+    3. 箱体有效突破
+    4. 缩量回踩
+    5. 均线企稳
+    6. 止跌反弹
     """
+
     result = {
         "底部蓄势": False,
         "涨停回调": False,
@@ -16,18 +36,22 @@ def detect_patterns(df):
         "形态说明": []
     }
 
-    if df is None or len(df) < 30:
+    if df is None or len(df) < 60:
         return result
 
     d = df.copy()
 
-    required = ["close", "volume", "MA5", "MA10", "MA20"]
+    required = [
+        "close", "volume",
+        "MA5", "MA10", "MA20"
+    ]
+
     if not all(c in d.columns for c in required):
         return result
 
-    d = d.dropna(subset=required)
+    d = d.dropna(subset=required).reset_index(drop=True)
 
-    if len(d) < 20:
+    if len(d) < 30:
         return result
 
     last = d.iloc[-1]
@@ -36,69 +60,210 @@ def detect_patterns(df):
     close = float(last["close"])
     volume = float(last["volume"])
 
-    # 1. 底部蓄势：近期波动收窄
-    recent = d.tail(10)
-    amplitude = (
-        recent["close"].max() -
-        recent["close"].min()
-    ) / max(close, 0.01) * 100
+    ma5 = float(last["MA5"])
+    ma10 = float(last["MA10"])
+    ma20 = float(last["MA20"])
 
-    if amplitude <= 12 and volume < d["volume"].tail(20).mean():
-        result["底部蓄势"] = True
-        result["形态评分"] += 20
-        result["形态说明"].append("底部缩量蓄势")
+    if min(close, ma5, ma10, ma20) <= 0:
+        return result
 
-    # 2. 涨停后1-2日回调
-    if "涨跌幅" in d.columns:
-        prior = d.iloc[-3:-1]
-        if len(prior) == 2:
-            if (prior["涨跌幅"] >= 9.5).any():
-                if close >= float(last["MA10"]) * 0.97:
-                    result["涨停回调"] = True
-                    result["形态评分"] += 20
-                    result["形态说明"].append("涨停后回调")
+    # 前5日均量，不包含当天
+    previous_volume = (
+        d["volume"].shift(1).tail(5).mean()
+    )
 
-    # 3. 箱体突破
-    if len(d) >= 21:
-        box = d.iloc[-21:-1]
-        resistance = float(box["close"].max())
+    if pd.isna(previous_volume) or previous_volume <= 0:
+        return result
 
-        if close > resistance and volume > float(
-            d["volume"].tail(5).mean()
+    volume_ratio = volume / previous_volume
+
+    # =========================
+    # 1. 底部缩量蓄势
+    # =========================
+
+    if ENABLE_BOTTOM_CONVERGENCE and len(d) >= 20:
+
+        recent = d.tail(10)
+
+        price_range = (
+            recent["close"].max() -
+            recent["close"].min()
+        ) / close * 100
+
+        recent_avg_volume = (
+            d["volume"].shift(1).tail(10).mean()
+        )
+
+        ma_spread = (
+            max(ma5, ma10, ma20) -
+            min(ma5, ma10, ma20)
+        ) / min(ma5, ma10, ma20) * 100
+
+        near_mid_term_ma = (
+            close >= ma20 * 0.95 and
+            close <= ma20 * 1.08
+        )
+
+        if (
+            price_range <= 12
+            and volume < recent_avg_volume
+            and ma_spread <= 5
+            and near_mid_term_ma
         ):
-            result["箱体突破"] = True
+            result["底部蓄势"] = True
             result["形态评分"] += 20
-            result["形态说明"].append("箱体向上突破")
+            result["形态说明"].append("底部缩量蓄势")
 
+    # =========================
+    # 2. 涨停后1-2日回调
+    # =========================
+
+    if "涨跌幅" in d.columns and len(d) >= 3:
+
+        prior = d.iloc[-3:-1]
+
+        limit_up_rows = prior[
+            prior["涨跌幅"] >= 9.5
+        ]
+
+        if not limit_up_rows.empty:
+
+            limit_up_close = float(
+                limit_up_rows.iloc[-1]["close"]
+            )
+
+            pullback_ratio = (
+                close / limit_up_close - 1
+            ) * 100
+
+            supported = close >= ma10 * 0.97
+
+            reasonable_pullback = (
+                -10 <= pullback_ratio <= 3
+            )
+
+            shrinking = (
+                volume_ratio <= 1.0
+            )
+
+            if (
+                supported
+                and reasonable_pullback
+                and shrinking
+            ):
+                result["涨停回调"] = True
+                result["形态评分"] += 20
+                result["形态说明"].append(
+                    "涨停后缩量回调"
+                )
+
+    # =========================
+    # 3. 箱体有效突破
+    # =========================
+
+    if ENABLE_BOX_BREAKOUT:
+
+        period = max(10, int(BOX_PERIOD))
+
+        if len(d) > period:
+
+            box = d.iloc[-period-1:-1]
+
+            if "high" in box.columns:
+
+                resistance = float(
+                    box["high"].max()
+                )
+
+            else:
+
+                resistance = float(
+                    box["close"].max()
+                )
+
+            breakout_volume = (
+                volume_ratio >= BREAKOUT_VOLUME_RATIO
+            )
+
+            if (
+                close > resistance
+                and breakout_volume
+                and close >= ma20
+            ):
+                result["箱体突破"] = True
+                result["形态评分"] += 20
+                result["形态说明"].append(
+                    "放量突破箱体"
+                )
+
+    # =========================
     # 4. 缩量回踩
-    if (
-        close >= float(last["MA10"]) * 0.98
-        and volume < float(d["volume"].tail(5).mean())
-    ):
-        result["缩量回踩"] = True
-        result["形态评分"] += 15
-        result["形态说明"].append("缩量回踩均线")
+    # =========================
 
+    if ENABLE_SHRINK_PULLBACK:
+
+        distance = (
+            abs(close - ma10) / ma10 * 100
+        )
+
+        near_ma10 = (
+            distance <= PULLBACK_DISTANCE_LIMIT
+        )
+
+        supported = (
+            close >= ma10 * 0.97
+        )
+
+        shrinking = (
+            volume_ratio < SHRINK_VOLUME_RATIO
+        )
+
+        if (
+            near_ma10
+            and supported
+            and shrinking
+        ):
+            result["缩量回踩"] = True
+            result["形态评分"] += 15
+            result["形态说明"].append(
+                "缩量回踩10日线"
+            )
+
+    # =========================
     # 5. 均线企稳
+    # =========================
+
     if (
-        close >= float(last["MA5"])
-        and float(last["MA5"]) >= float(last["MA10"])
-        and close >= float(last["MA20"])
+        close >= ma5
+        and ma5 >= ma10
+        and close >= ma20
     ):
         result["均线企稳"] = True
         result["形态评分"] += 15
-        result["形态说明"].append("均线支撑企稳")
+        result["形态说明"].append(
+            "均线支撑企稳"
+        )
 
+    # =========================
     # 6. 止跌反弹
+    # =========================
+
+    prev_close = float(prev["close"])
+    prev_volume = float(prev["volume"])
+
     if (
-        close > float(prev["close"])
-        and volume >= float(prev["volume"])
-        and close >= float(last["MA5"])
+        close > prev_close
+        and volume >= prev_volume
+        and close >= ma5
     ):
         result["止跌反弹"] = True
         result["形态评分"] += 10
-        result["形态说明"].append("放量止跌反弹")
+        result["形态说明"].append(
+            "放量止跌反弹"
+        )
 
-    result["形态评分"] = min(result["形态评分"], 100)
+    result["形态评分"] = min(
+        result["形态评分"], 100
+    )
 
     return result
