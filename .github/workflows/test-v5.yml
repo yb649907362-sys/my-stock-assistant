@@ -72,8 +72,9 @@ jobs:
           python - <<'PY'
           from scanner.intraday import fetch_ths_hotlist
           rows = fetch_ths_hotlist("day")
-          print(f"THS_LIVE_PROBE_OK count={len(rows)} first={rows[0]}")
-          assert len(rows) == 100
+          source_count = rows[0].get("榜单原始条数", 0) if rows else 0
+          print(f"THS_LIVE_PROBE_OK source_top100={source_count} mainboard_candidates={len(rows)} first={rows[0] if rows else None}")
+          assert source_count >= 100 and len(rows) >= 50
           PY
 
       - name: 真实行情全市场扫描与耗时统计
