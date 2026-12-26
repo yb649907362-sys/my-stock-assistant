@@ -86,9 +86,7 @@ jobs:
         run: |
           set -e
           mkdir -p android/assets/fonts
-          curl --fail --location --retry 3 --retry-delay 2 \\
-            "https://raw.githubusercontent.com/notofonts/noto-cjk/main/Sans/OTF/SimplifiedChinese/NotoSansCJKsc-Regular.otf" \\
-            -o android/assets/fonts/NotoSansCJKsc-Regular.otf
+          curl --fail --location --retry 3 --retry-delay 2 "https://raw.githubusercontent.com/notofonts/noto-cjk/main/Sans/OTF/SimplifiedChinese/NotoSansCJKsc-Regular.otf" -o android/assets/fonts/NotoSansCJKsc-Regular.otf
           test -s android/assets/fonts/NotoSansCJKsc-Regular.otf
           file android/assets/fonts/NotoSansCJKsc-Regular.otf
           echo "中文字体下载与检查通过"
