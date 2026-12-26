@@ -2,7 +2,7 @@
 android.sdk_path = /home/runner/.buildozer/android/platform/android-sdk
 
 title = 阿斌优选
-icon.filename = assets/app_icon.png
+icon.filename = %(source.dir)s/assets/app_icon.png
 package.name = stockassistant
 package.domain = org.stockassistant
 
