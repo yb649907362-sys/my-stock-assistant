@@ -218,6 +218,21 @@ def health():
     }
 
 
+@app.get("/auth-check")
+def auth_check(
+    x_api_key: str | None = Header(default=None)
+):
+
+    check_api_key(x_api_key)
+
+    return {
+        "status": "ok",
+        "authenticated": True,
+        "version": VERSION,
+        "time": now_text(),
+    }
+
+
 # ============================================================
 # 2. 启动全市场扫描
 # POST /scan
