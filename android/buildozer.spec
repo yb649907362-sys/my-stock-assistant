@@ -20,7 +20,7 @@ android.permissions = INTERNET
 android.api = 35
 android.minapi = 23
 android.ndk = 27c
-android.archs = arm64-v8a, armeabi-v7a
+android.archs = arm64-v8a
 
 android.accept_sdk_license = True
 
