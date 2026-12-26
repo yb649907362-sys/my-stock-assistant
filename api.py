@@ -115,8 +115,12 @@ def write_status(data):
 
 def check_api_key(x_api_key=None):
 
+    # Fail closed: never expose scan endpoints when the secret is missing.
     if not API_KEY:
-        return
+        raise HTTPException(
+            status_code=503,
+            detail="服务器未配置 SCAN_API_KEY，请先在 Render 环境变量中配置密钥"
+        )
 
     if not x_api_key:
         raise HTTPException(
