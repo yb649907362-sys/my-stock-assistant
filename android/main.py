@@ -1,5 +1,6 @@
 
 import json
+import os
 import threading
 import urllib.request
 import urllib.error
@@ -8,11 +9,22 @@ from kivy.app import App
 from kivy.clock import Clock
 from kivy.metrics import dp, sp
 from kivy.core.window import Window
+from kivy.core.text import LabelBase
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.scrollview import ScrollView
 from kivy.uix.label import Label
 from kivy.uix.button import Button
 from kivy.uix.textinput import TextInput
+
+
+# Register a bundled Chinese font before creating any widgets.
+# Kivy's default Roboto does not contain the required CJK glyphs.
+CHINESE_FONT = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)),
+    "assets", "fonts", "NotoSansCJKsc-Regular.otf"
+)
+if os.path.isfile(CHINESE_FONT):
+    LabelBase.register(name="Roboto", fn_regular=CHINESE_FONT)
 
 BG = (0.035, 0.055, 0.09, 1)
 PANEL = (0.075, 0.10, 0.15, 1)
