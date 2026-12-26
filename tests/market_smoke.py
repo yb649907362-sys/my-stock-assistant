@@ -1,43 +1,58 @@
-"""Live smoke test for the Baostock data source and spawned scanner worker."""
+"""Run one complete live scan of the Shanghai/Shenzhen main-board universe."""
 
-import multiprocessing
-from concurrent.futures import ProcessPoolExecutor
+import json
+import time
 
-from scanner.market import get_stock_list, get_daily_data
 import scanner_engine
-from scanner_engine import scan_one_stock, worker_init
-
-
-def worker_smoke(stock):
-    if not scanner_engine.WORKER_READY:
-        raise RuntimeError("Baostock worker initializer did not log in")
-    df = get_daily_data(stock[0])
-    if df is None or len(df) < 60:
-        raise RuntimeError(f"No usable daily bars for {stock[0]}")
-    # Exercise the same calculation path used by the full-market scanner.
-    result, error = scan_one_stock(stock)
-    return {"bars": len(df), "scan_return_valid": result is None or isinstance(result, dict), "error": error}
+from config import STATUS_FILE
 
 
 def main():
-    stocks = get_stock_list()
-    if len(stocks) < 2500:
-        raise RuntimeError(f"Incomplete main-board universe: {len(stocks)}")
+    started = time.monotonic()
+    results = scanner_engine.main()
+    elapsed = round(time.monotonic() - started, 2)
 
-    sample = next((item for item in stocks if item[0] == "sh.600000"), stocks[0])
-    print(f"Main-board universe loaded: {len(stocks)} stocks; sample={sample}")
+    with open(STATUS_FILE, "r", encoding="utf-8") as file:
+        status = json.load(file)
 
-    # Running from a real module file makes the spawn context behave like Render.
-    with ProcessPoolExecutor(
-        max_workers=1,
-        initializer=worker_init,
-        mp_context=multiprocessing.get_context("spawn"),
-    ) as pool:
-        result = pool.submit(worker_smoke, sample).result(timeout=150)
+    if status.get("status") != "success":
+        raise RuntimeError(f"Full-market scan did not finish successfully: {status}")
 
-    if not result["scan_return_valid"]:
-        raise RuntimeError("Scanner worker returned an invalid result")
-    print(f"Baostock + spawned worker smoke test passed: {result}")
+    total = int(status.get("total", 0))
+    completed = int(status.get("completed", 0))
+    failed = int(status.get("failed", 0))
+    selected = len(results)
+
+    if total < 2500 or completed != total:
+        raise RuntimeError(
+            f"Incomplete full-market scan: total={total}, completed={completed}"
+        )
+
+    if selected:
+        invalid_price = results[
+            (results["收盘价"].isna())
+            | (results["收盘价"] <= 0)
+            | (results["收盘价"] > 50)
+        ]
+        invalid_score = results[results["综合评分"] < 55]
+        if not invalid_price.empty or not invalid_score.empty:
+            raise RuntimeError(
+                f"筛选规则校验失败：价格异常{len(invalid_price)}只，"
+                f"评分异常{len(invalid_score)}只"
+            )
+
+    print(
+        "FULL_MARKET_SCAN_RESULT "
+        f"total={total} completed={completed} failed={failed} "
+        f"selected={selected} elapsed_seconds={elapsed}"
+    )
+
+    if selected:
+        columns = ["代码", "名称", "收盘价", "综合评分", "评级", "形态"]
+        print("TOP_SELECTED_STOCKS")
+        print(results[columns].head(10).to_string(index=False))
+    else:
+        print("NO_STOCKS_PASSED_CURRENT_FILTERS")
 
 
 if __name__ == "__main__":
