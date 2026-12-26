@@ -184,6 +184,10 @@ def health():
     return {
         "status": "ok",
         "version": VERSION,
+        "features": {
+            "ths_hotlist": True,
+            "auction_selector": bool(os.getenv("XTICK_TOKEN", "").strip()),
+        },
         "time": now_text(),
     }
 
