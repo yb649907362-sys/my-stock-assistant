@@ -54,14 +54,35 @@ jobs:
           python -m pip install "Cython==0.29.34"
           python -m pip install "buildozer==1.5.0"
 
-      - name: Build APK
+      - name: Build APK and diagnose errors
         working-directory: android
         env:
           BUILDOZER_WARN_ON_ROOT: "0"
         run: |
-          buildozer android debug
+          set +e
+          buildozer android debug > build-apk.log 2>&1
+          BUILD_STATUS=$?
+
+          echo "========== APK 构建日志 =========="
+
+          if [ "$BUILD_STATUS" -ne 0 ]; then
+            echo "========== 自动提取错误 =========="
+            if grep -n -i -C 6 -E \
+              'error:|ERROR|Traceback|Exception|failed|No such file|not found|fatal|Could not|Unable to' \
+              build-apk.log; then
+              true
+            else
+              tail -n 120 build-apk.log
+            fi
+            echo "========== 错误提取结束 =========="
+            exit "$BUILD_STATUS"
+          fi
+
+          tail -n 40 build-apk.log
+          echo "APK 构建成功"
 
       - name: Upload APK
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: Stock-Assistant-Android-APK
