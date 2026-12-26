@@ -4,7 +4,7 @@
 云端连接配置
 """
 
-APP_VERSION = "6.0.0"
+APP_VERSION = "6.1.0"
 
 # Render 部署成功后，将服务地址填写在这里。
 # 示例：https://my-stock-assistant.onrender.com
