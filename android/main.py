@@ -40,7 +40,7 @@ MUTED = (0.60, 0.67, 0.77, 1)
 class StockAssistantApp(App):
 
     def build(self):
-        self.title = "智能选股助手 V6.0"
+        self.title = "智能选股助手 V6.1"
         Window.clearcolor = BG
         self.settings_store = JsonStore(os.path.join(self.user_data_dir, "settings.json"))
         saved = self.settings_store.get("connection") if self.settings_store.exists("connection") else {}
