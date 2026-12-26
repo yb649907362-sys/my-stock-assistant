@@ -39,6 +39,9 @@ jobs:
       - name: 安卓客户端按钮与自动连接验收
         run: python -m tests.android_client_smoke
 
+      - name: 安卓界面与按钮运行冒烟测试
+        run: python -m tests.android_ui_runtime_smoke
+
       - name: 检查模块导入
         run: |
           python - <<'PY'
