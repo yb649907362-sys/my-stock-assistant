@@ -1,12 +1,10 @@
+
 import os
 import json
 import time
-from datetime import datetime
-from concurrent.futures import (
-    ProcessPoolExecutor,
-    wait,
-    FIRST_COMPLETED
-)
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+from concurrent.futures import ProcessPoolExecutor, wait, FIRST_COMPLETED
 
 import pandas as pd
 
@@ -45,16 +43,47 @@ from scanner.scoring import calculate_score
 
 
 WORKER_READY = False
+CHINA_TZ = ZoneInfo("Asia/Shanghai")
+
+
+def china_now():
+    return datetime.now(CHINA_TZ)
 
 
 def worker_init():
     global WORKER_READY
-    WORKER_READY = login_baostock()
+
+    try:
+        WORKER_READY = bool(login_baostock())
+    except Exception:
+        WORKER_READY = False
+
+
+def safe_float(value, digits=3):
+    try:
+        number = float(value)
+
+        if pd.isna(number):
+            return None
+
+        return round(number, digits)
+
+    except (TypeError, ValueError):
+        return None
 
 
 def calculate_weekly(df):
+    """
+    只使用已经结束的周K。
+    当前自然周的数据不参与周线均线计算，
+    避免未完成周K影响判断。
+    """
+
     data = df.copy()
+
     data["date"] = pd.to_datetime(data["date"])
+
+    data = data.sort_values("date")
 
     weekly = (
         data.set_index("date")
@@ -66,12 +95,22 @@ def calculate_weekly(df):
             "close": "last",
             "volume": "sum"
         })
-        .dropna()
+        .dropna(subset=["close"])
     )
 
-    for n in (5, 10, 20):
-        weekly[f"MA{n}"] = (
-            weekly["close"].rolling(n).mean()
+    today = china_now().date()
+
+    current_week_start = pd.Timestamp(
+        today - timedelta(days=today.weekday())
+    )
+
+    weekly = weekly.loc[
+        weekly.index < current_week_start
+    ].copy()
+
+    for period in (5, 10, 20):
+        weekly[f"MA{period}"] = (
+            weekly["close"].rolling(period).mean()
         )
 
     return weekly
@@ -94,9 +133,9 @@ def scan_one_stock(stock):
         if df is None or df.empty:
             return None, None
 
-        last = df.iloc[-1]
+        latest = df.iloc[-1]
 
-        close = float(last["close"])
+        close = float(latest["close"])
 
         if close <= 0 or close > PRICE_LIMIT:
             return None, None
@@ -106,17 +145,33 @@ def scan_one_stock(stock):
         if len(weekly) < MIN_WEEKLY_BARS:
             return None, None
 
+        wlast = weekly.iloc[-1]
+
+        required_weekly = [
+            "MA5", "MA10", "MA20"
+        ]
+
+        if any(
+            pd.isna(wlast[column])
+            for column in required_weekly
+        ):
+            return None, None
+
         pattern = detect_patterns(df)
 
         score = calculate_score(df, pattern)
 
-        total_score = score["综合评分"]
+        total_score = int(score["综合评分"])
 
         if total_score < MIN_SCORE:
             return None, None
 
-        latest = df.iloc[-1]
-        wlast = weekly.iloc[-1]
+        grade = (
+            "A" if total_score >= GRADE_A_SCORE
+            else "B" if total_score >= GRADE_B_SCORE
+            else "C" if total_score >= GRADE_C_SCORE
+            else "D"
+        )
 
         result = {
             "代码": code,
@@ -125,44 +180,37 @@ def scan_one_stock(stock):
                 latest["date"]
             ).strftime("%Y-%m-%d"),
 
-            "收盘价": round(close, 2),
+            "收盘价": safe_float(close, 2),
 
-            "MA5": round(float(latest["MA5"]), 3),
-            "MA10": round(float(latest["MA10"]), 3),
-            "MA20": round(float(latest["MA20"]), 3),
+            "MA5": safe_float(latest["MA5"]),
+            "MA10": safe_float(latest["MA10"]),
+            "MA20": safe_float(latest["MA20"]),
+            "MA30": safe_float(latest["MA30"]),
+            "MA60": safe_float(latest["MA60"]),
 
-            "MA30": round(float(latest["MA30"]), 3),
-            "MA60": round(float(latest["MA60"]), 3),
+            "周收盘价": safe_float(wlast["close"]),
+            "周MA5": safe_float(wlast["MA5"]),
+            "周MA10": safe_float(wlast["MA10"]),
+            "周MA20": safe_float(wlast["MA20"]),
 
-            "周收盘价": round(float(wlast["close"]), 3),
-            "周MA5": round(float(wlast["MA5"]), 3),
-            "周MA10": round(float(wlast["MA10"]), 3),
-            "周MA20": round(float(wlast["MA20"]), 3),
-
-            "均线粘合度": round(
-                float(latest["均线粘合度"]), 2
+            "均线粘合度": safe_float(
+                latest["均线粘合度"], 2
             ),
 
-            "成交量比": round(
-                float(latest["量比"]), 2
+            "成交量比": safe_float(
+                latest["量比"], 2
             ),
 
             "综合评分": total_score,
-
             "趋势评分": score["趋势评分"],
             "量价评分": score["量价评分"],
             "形态评分": score["形态评分"],
             "位置评分": score["位置评分"],
 
-            "评级": (
-                "A" if total_score >= GRADE_A_SCORE
-                else "B" if total_score >= GRADE_B_SCORE
-                else "C" if total_score >= GRADE_C_SCORE
-                else "D"
-            ),
+            "评级": grade,
 
             "形态": "、".join(
-                pattern["形态说明"]
+                pattern.get("形态说明", [])
             ),
 
             "形态详情": (
@@ -174,10 +222,10 @@ def scan_one_stock(stock):
         return result, None
 
     except Exception as e:
-        return None, code + "：" + str(e)
+        return None, f"{code}：{str(e)}"
 
 
-def atomic_save(df, path):
+def atomic_save_csv(df, path):
     path = str(path)
     temp = path + ".tmp"
 
@@ -200,7 +248,8 @@ def save_results(results):
         "周收盘价", "周MA5", "周MA10", "周MA20",
         "均线粘合度", "成交量比",
         "综合评分", "趋势评分", "量价评分",
-        "形态评分", "位置评分", "评级", "形态"
+        "形态评分", "位置评分", "评级",
+        "形态", "形态详情"
     ]
 
     df = pd.DataFrame(results)
@@ -211,11 +260,12 @@ def save_results(results):
         df = df.sort_values(
             by=["综合评分", "成交量比"],
             ascending=[False, False]
-        )
+        ).reset_index(drop=True)
 
     if SAVE_EMPTY_RESULTS or not df.empty:
+
         if USE_ATOMIC_SAVE:
-            atomic_save(df, CSV_FILE)
+            atomic_save_csv(df, CSV_FILE)
         else:
             df.to_csv(
                 CSV_FILE,
@@ -236,7 +286,7 @@ def save_results(results):
         os.replace(temp_json, json_path)
 
     if SAVE_SCAN_HISTORY:
-        timestamp = datetime.now().strftime(
+        timestamp = china_now().strftime(
             "%Y%m%d_%H%M%S"
         )
 
@@ -258,10 +308,10 @@ def save_status(status):
 
     temp = str(STATUS_FILE) + ".tmp"
 
-    with open(temp, "w", encoding="utf-8") as f:
+    with open(temp, "w", encoding="utf-8") as file:
         json.dump(
             status,
-            f,
+            file,
             ensure_ascii=False,
             indent=2
         )
@@ -272,118 +322,146 @@ def save_status(status):
 def main():
     start_time = time.time()
 
-    print("=" * 50)
+    print("=" * 55)
     print("智能选股助手 V4.0 启动")
     print("收盘价上限：", PRICE_LIMIT)
     print("最低评分：", MIN_SCORE)
     print("工作进程：", MAX_WORKERS)
-    print("=" * 50)
+    print("启动时间：", china_now().isoformat())
+    print("=" * 55)
 
-    stocks = get_stock_list()
+    save_status({
+        "status": "running",
+        "version": "V4.0",
+        "started_at": china_now().isoformat()
+    })
 
-    if not stocks:
-        save_status({
-            "status": "failed",
-            "message": "无法获取股票列表",
-            "time": datetime.now().isoformat()
-        })
-        print("股票列表获取失败")
-        return
+    try:
+        stocks = get_stock_list()
 
-    total = len(stocks)
-    results = []
-    failed = 0
-    completed = 0
+        if not stocks:
+            raise RuntimeError("无法获取股票列表")
 
-    print("待扫描股票：", total)
+        total = len(stocks)
 
-    stock_iter = iter(stocks)
+        print("待扫描股票：", total)
 
-    with ProcessPoolExecutor(
-        max_workers=MAX_WORKERS,
-        initializer=worker_init
-    ) as executor:
+        results = []
+        failed = 0
+        completed = 0
 
-        pending = set()
+        stock_iter = iter(stocks)
 
-        for _ in range(min(MAX_PENDING, total)):
-            stock = next(stock_iter, None)
+        max_workers = max(1, int(MAX_WORKERS))
+        max_pending = max(
+            max_workers,
+            int(MAX_PENDING)
+        )
 
-            if stock:
-                pending.add(
-                    executor.submit(
-                        scan_one_stock, stock
-                    )
-                )
+        with ProcessPoolExecutor(
+            max_workers=max_workers,
+            initializer=worker_init
+        ) as executor:
 
-        while pending:
-            done, pending = wait(
-                pending,
-                return_when=FIRST_COMPLETED
-            )
+            pending = set()
 
-            for future in done:
-                completed += 1
-
-                try:
-                    result, error = future.result()
-
-                    if result:
-                        results.append(result)
-
-                    if error:
-                        failed += 1
-                        print(error)
-
-                except Exception as e:
-                    failed += 1
-                    print("扫描任务异常：", e)
-
+            for _ in range(min(max_pending, total)):
                 stock = next(stock_iter, None)
 
-                if stock:
+                if stock is not None:
                     pending.add(
                         executor.submit(
-                            scan_one_stock, stock
+                            scan_one_stock,
+                            stock
                         )
                     )
 
-                if (
-                    completed % PROGRESS_INTERVAL == 0
-                    or completed == total
-                ):
-                    elapsed = time.time() - start_time
+            while pending:
+                done, pending = wait(
+                    pending,
+                    return_when=FIRST_COMPLETED
+                )
 
-                    print(
-                        f"扫描进度：{completed}/{total} "
-                        f"入选：{len(results)} "
-                        f"失败：{failed} "
-                        f"耗时：{elapsed:.1f}秒"
+                for future in done:
+                    completed += 1
+
+                    try:
+                        result, error = future.result()
+
+                        if result is not None:
+                            results.append(result)
+
+                        if error:
+                            failed += 1
+                            print(error)
+
+                    except Exception as e:
+                        failed += 1
+                        print("扫描任务异常：", str(e))
+
+                    stock = next(stock_iter, None)
+
+                    if stock is not None:
+                        pending.add(
+                            executor.submit(
+                                scan_one_stock,
+                                stock
+                            )
+                        )
+
+                    interval = max(
+                        1, int(PROGRESS_INTERVAL)
                     )
 
-    df = save_results(results)
+                    if (
+                        completed % interval == 0
+                        or completed == total
+                    ):
+                        elapsed = time.time() - start_time
 
-    elapsed = round(time.time() - start_time, 2)
+                        print(
+                            f"扫描进度：{completed}/{total} "
+                            f"入选：{len(results)} "
+                            f"失败：{failed} "
+                            f"耗时：{elapsed:.1f}秒"
+                        )
 
-    save_status({
-        "status": "success",
-        "version": "V4.0",
-        "total": total,
-        "selected": len(df),
-        "failed": failed,
-        "elapsed_seconds": elapsed,
-        "updated_at": datetime.now().isoformat()
-    })
+        df = save_results(results)
 
-    print("=" * 50)
-    print("V4.0 扫描完成")
-    print("总扫描：", total)
-    print("符合条件：", len(df))
-    print("失败：", failed)
-    print("耗时：", elapsed, "秒")
-    print("结果文件：", CSV_FILE)
-    print("JSON文件：", JSON_FILE)
-    print("=" * 50)
+        elapsed = round(
+            time.time() - start_time, 2
+        )
+
+        save_status({
+            "status": "success",
+            "version": "V4.0",
+            "total": total,
+            "selected": len(df),
+            "failed": failed,
+            "elapsed_seconds": elapsed,
+            "updated_at": china_now().isoformat()
+        })
+
+        print("=" * 55)
+        print("V4.0 扫描完成")
+        print("总扫描：", total)
+        print("符合条件：", len(df))
+        print("失败：", failed)
+        print("耗时：", elapsed, "秒")
+        print("结果文件：", CSV_FILE)
+        print("JSON文件：", JSON_FILE)
+        print("=" * 55)
+
+    except Exception as e:
+        save_status({
+            "status": "failed",
+            "version": "V4.0",
+            "message": str(e),
+            "updated_at": china_now().isoformat()
+        })
+
+        print("扫描程序发生错误：", str(e))
+        raise
 
 
 if __name__ == "__main__":
