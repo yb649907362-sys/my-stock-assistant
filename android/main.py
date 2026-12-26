@@ -40,7 +40,7 @@ MUTED = (0.60, 0.67, 0.77, 1)
 class StockAssistantApp(App):
 
     def build(self):
-        self.title = "智能选股助手 V6.1"
+        self.title = "阿斌优选"
         Window.clearcolor = BG
         self.settings_store = JsonStore(os.path.join(self.user_data_dir, "settings.json"))
         saved = self.settings_store.get("connection") if self.settings_store.exists("connection") else {}
@@ -60,7 +60,7 @@ class StockAssistantApp(App):
         content.bind(minimum_height=content.setter("height"))
 
         content.add_widget(self.make_label(
-            "智能选股助手 V5.0", 24, WHITE, 42
+            "阿斌优选 V6.1", 24, WHITE, 42
         ))
         content.add_widget(self.make_label(
             "沪深主板 · 日线+周线 · 收盘价≤50元",
