@@ -2,14 +2,20 @@
 name: V5.0 Android APK 构建
 
 on:
-  # Build only after the backend and deployment checks have passed.
-  workflow_dispatch:
+  # Automatically build the APK after the code/API validation workflow completes.
+  # Render reachability is reported separately and does not block packaging.
+  workflow_run:
+    workflows:
+      - V5.0 自动检测
+    types:
+      - completed
 
 permissions:
   contents: read
 
 jobs:
   build:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main'
     name: 构建 Android APK
     runs-on: ubuntu-24.04
     timeout-minutes: 120
