@@ -218,6 +218,7 @@ def health():
     return {
         "status": "ok",
         "version": VERSION,
+        "api_key_configured": bool(API_KEY),
         "time": now_text(),
     }
 
