@@ -1,0 +1,14 @@
+{
+  "status": "success",
+  "progress": 100,
+  "total": 3052,
+  "completed": 3052,
+  "selected": 0,
+  "failed": 0,
+  "elapsed_seconds": 2093.18,
+  "message": "扫描完成",
+  "result_csv": "/home/runner/work/my-stock-assistant/my-stock-assistant/results/latest.csv",
+  "result_json": "/home/runner/work/my-stock-assistant/my-stock-assistant/results/latest.json",
+  "version": "V6.2",
+  "updated_at": "2026-12-28T17:14:55.190079+08:00"
+}
