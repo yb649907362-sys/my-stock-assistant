@@ -5,10 +5,10 @@
   "completed": 3051,
   "selected": 0,
   "failed": 0,
-  "elapsed_seconds": 1987.04,
+  "elapsed_seconds": 1986.23,
   "message": "扫描完成",
   "result_csv": "/home/runner/work/my-stock-assistant/my-stock-assistant/results/latest.csv",
   "result_json": "/home/runner/work/my-stock-assistant/my-stock-assistant/results/latest.json",
   "version": "V6.2",
-  "updated_at": "2026-12-31T16:58:36.544722+08:00"
+  "updated_at": "2027-01-01T16:57:53.492037+08:00"
 }
